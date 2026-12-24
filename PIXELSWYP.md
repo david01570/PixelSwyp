@@ -32,3 +32,4 @@ Fork enrichi de [MLaminekane/swyp](https://github.com/MLaminekane/swyp) (licence
 
 - **24/12/2026 — Dictée directe persistante** : surveillance continue de la session micro dans le clavier (le point vert ne disparaît plus après quelques secondes), suppression de l'expiration automatique de 30 minutes, relance automatique de la session au retour dans l'app, insertion unique anti-doublon. Objectif : dicter et voir le texte s'insérer directement dans la conversation, sans retour en arrière.
 - **24/12/2026 — Dictée progressive** : le texte dicté s'écrit mot à mot dans le champ pendant l'écoute (segment remplacé proprement à chaque transcription partielle, retiré si on annule, validé sans doublon à l'arrêt), retour haptique/sonore distinct au démarrage et à l'arrêt, raccordement malin au texte existant (espace, majuscule de début de phrase, ponctuation française insécable).
+<!-- relance CI du 24/12/2026 : dictée progressive -->

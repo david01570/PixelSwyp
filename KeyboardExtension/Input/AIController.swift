@@ -129,11 +129,13 @@ final class AIController: KeyboardSearchField {
             if let line = prompt, line.text != oldValue?.text { live?.update(line.text) }
         }
     }
-    /// Modification annulable (chip « Annuler » dans la barre).
-    private(set) var canUndo = false
+    /// Modifications annulables (pile multi-niveaux façon PixelBoard, jusqu'à 10).
+    private(set) var undoCount = 0
+    var canUndo: Bool { undoCount > 0 }
 
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var undo: Undo?
+    @ObservationIgnored private var undoStack: [Undo] = []
+    private static let maxUndoLevels = 10
 
     private struct Undo {
         /// Texte inséré, juste avant le curseur.
@@ -142,6 +144,14 @@ final class AIController: KeyboardSearchField {
         let original: String
         /// Après la remise, reculer le curseur de ce nombre de caractères (texte qui suivait le curseur).
         let cursorBack: Int
+    }
+
+    private func pushUndo(_ entry: Undo) {
+        undoStack.append(entry)
+        if undoStack.count > Self.maxUndoLevels {
+            undoStack.removeFirst(undoStack.count - Self.maxUndoLevels)
+        }
+        undoCount = undoStack.count
     }
 
     typealias Stream = @MainActor (AIProvider, String, AIAction, String, String, String, @escaping @MainActor (String) -> Void) async throws -> String
@@ -214,9 +224,63 @@ final class AIController: KeyboardSearchField {
         else if case .result(.reply, let result) = phase, usesPastedText { draft = result }
         else { return }
         proxy.insertText(draft)
-        undo = Undo(inserted: draft, original: "", cursorBack: 0)
+        pushUndo(Undo(inserted: draft, original: "", cursorBack: 0))
         close()
         finishApplying()
+    }
+
+    /// Ouvre la traduction rapide d'un texte venu du presse-papiers (style PixelBoard Clipboard Translate).
+    func translateClipboard(_ text: String) {
+        guard state.hasFullAccess else { return }
+        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        documentID = proxy?.swypDocumentID
+        insertionAnchor = documentScope()
+        showsTools = false
+        showsSource = false
+        usesPastedText = true
+        scope = AITextScope(selected: cleaned, before: nil, after: nil)
+        let languages = state.settings.languages
+        let target: Language = languages.contains(.english) && state.language == .french ? .english : (state.language == .french ? .english : .french)
+        var targetLanguages = languages.count >= 2 ? languages : [.french, .english]
+        if !targetLanguages.contains(target) { targetLanguages.append(target) }
+        live = LiveTranslation(target: target, languages: targetLanguages,
+                               preferences: state.settings.aiInstructions[AIProvider.apple.rawValue] ?? "", stream: stream)
+        prompt = EditableLine(cleaned)
+        live?.update(cleaned)
+        state.panel = .ai
+        live?.flush()
+    }
+
+    /// Correction typographique française 100 % locale et instantanée (sans IA ni clé API).
+    func applyLocalFrenchTypoFix() {
+        guard let proxy, proxy.swypDocumentID == documentID else { return }
+        captureScope()
+        let text = scope.text
+        guard !text.isEmpty else { return }
+        let fixed = FrenchTypoFixer.fix(text)
+        guard fixed != text else {
+            phase = .failed(.fix, tr("Aucune correction typographique nécessaire."))
+            return
+        }
+        streamedText = fixed
+        phase = .result(.fix, fixed)
+    }
+
+    /// Insère une dictée Rambler depuis l'app compagnon et l'ajoute à la pile d'annulation.
+    func insertDictation(_ text: String) {
+        guard let proxy else { return }
+        let before = proxy.documentContextBeforeInput ?? ""
+        let needsLeadingSpace = !before.isEmpty && !before.hasSuffix(" ") && !before.hasSuffix("\n") && !before.hasSuffix("«\u{00A0}")
+        let payload = (needsLeadingSpace ? " " : "") + text
+        proxy.insertText(payload)
+        pushUndo(Undo(inserted: payload, original: "", cursorBack: 0))
+        canUndoChanged()
+    }
+
+    private func canUndoChanged() {
+        undoCount = undoStack.count
+        onTextChanged?()
     }
 
     // MARK: Panneau
@@ -389,15 +453,15 @@ final class AIController: KeyboardSearchField {
         switch scope.kind {
         case .selection:
             proxy.insertText(result)   // remplace la sélection
-            undo = Undo(inserted: result, original: scope.selected, cursorBack: 0)
+            pushUndo(Undo(inserted: result, original: scope.selected, cursorBack: 0))
         case .context:
             if scope.forwardOffset > 0 { proxy.adjustTextPosition(byCharacterOffset: scope.forwardOffset) }
             for _ in 0..<scope.deleteCount { proxy.deleteBackward() }
             proxy.insertText(result)
-            undo = Undo(inserted: result, original: scope.text, cursorBack: scope.after.count)
+            pushUndo(Undo(inserted: result, original: scope.text, cursorBack: scope.after.count))
         case .empty:
             proxy.insertText(result)
-            undo = Undo(inserted: result, original: "", cursorBack: 0)
+            pushUndo(Undo(inserted: result, original: "", cursorBack: 0))
         }
         finishApplying()
     }
@@ -419,7 +483,7 @@ final class AIController: KeyboardSearchField {
         let before = proxy.documentContextBeforeInput ?? ""
         let separator = before.isEmpty || before.hasSuffix("\n") ? "" : "\n"
         proxy.insertText(separator + result)
-        undo = Undo(inserted: separator + result, original: "", cursorBack: 0)
+        pushUndo(Undo(inserted: separator + result, original: "", cursorBack: 0))
         finishApplying()
     }
 
@@ -452,13 +516,13 @@ final class AIController: KeyboardSearchField {
             guard !Task.isCancelled, proxy.swypDocumentID == self.documentID,
                   proxy.selectedText?.isEmpty != false else { return }
             proxy.insertText(separator + result)
-            self.undo = Undo(inserted: separator + result, original: "", cursorBack: 0)
+            self.pushUndo(Undo(inserted: separator + result, original: "", cursorBack: 0))
             self.finishApplying()
         }
     }
 
     private func finishApplying() {
-        canUndo = true
+        undoCount = undoStack.count
         phase = .menu
         streamedText = ""
         state.panel = .keys
@@ -486,10 +550,11 @@ final class AIController: KeyboardSearchField {
 
     /// Remet le texte d'origine (chip « Annuler » ou ⌫ juste après).
     func undoIfPossible() -> Bool {
-        guard let undo, let proxy else { return false }
-        self.undo = nil
-        canUndo = false
+        guard let undo = undoStack.popLast(), let proxy else { return false }
+        undoCount = undoStack.count
         guard Self.endsWithInsertion(before: proxy.documentContextBeforeInput ?? "", inserted: undo.inserted) else {
+            undoStack.removeAll()
+            undoCount = 0
             return false
         }
         for _ in 0..<undo.inserted.count { proxy.deleteBackward() }
@@ -507,9 +572,9 @@ final class AIController: KeyboardSearchField {
     }
 
     func forgetUndo() {
-        guard undo != nil || canUndo else { return }
-        undo = nil
-        canUndo = false
+        guard !undoStack.isEmpty || undoCount > 0 else { return }
+        undoStack.removeAll()
+        undoCount = 0
     }
 
     // MARK: Demande libre (tapée sur les touches, curseur et sélection gérés ici)

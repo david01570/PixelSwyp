@@ -50,7 +50,9 @@ struct KeyboardRootView: View {
                         case .emoji:
                             EmojiPanelView(emoji: emoji, actions: actions, feedback: feedback, theme: theme, size: proxy.size)
                         case .clipboard:
-                            ClipboardPanelView(state: state, clipboard: clipboard, actions: actions, feedback: feedback, theme: theme)
+                            ClipboardPanelView(state: state, clipboard: clipboard, actions: actions, feedback: feedback, theme: theme) { text in
+                                ai.translateClipboard(text)
+                            }
                         case .snippets:
                             SnippetPanelView(state: state, snippets: snippets, actions: actions, feedback: feedback, theme: theme)
                         case .ai:
@@ -133,9 +135,19 @@ private struct KeysLayer: View {
 
     var body: some View {
         let geometry = KeyboardGeometry(rows: state.rows, size: size, metrics: metrics, rowWeights: state.rowWeights)
+        let shapeStyle = state.settings.keyShape
+        let cornerRadius = shapeStyle.cornerRadius(base: metrics.cornerRadius, isPhone: state.device == .phone)
+        let showHints = state.settings.numberHintsEnabled && !state.settings.numberRow && state.mode == .letters
+        let digitHints = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
 
         ZStack(alignment: .topLeading) {
             ForEach(geometry.keys) { key in
+                let hint: String? = {
+                    guard showHints, key.row == 0, case .character = key.kind else { return nil }
+                    let parts = key.id.split(separator: "-")
+                    guard parts.count == 2, let col = Int(parts[1]), digitHints.indices.contains(col) else { return nil }
+                    return digitHints[col]
+                }()
                 KeyView(
                     // Trackpad actif : touches vierges, comme sur le clavier iOS.
                     label: state.isTrackpadActive ? .text("", size: 16) : state.label(for: key.kind),
@@ -143,13 +155,16 @@ private struct KeysLayer: View {
                     isPressed: state.pressedKeyIDs.contains(key.id),
                     isEnabled: key.kind != .returnKey || canSubmit,
                     theme: theme,
-                    cornerRadius: metrics.cornerRadius
+                    cornerRadius: cornerRadius,
+                    shapeStyle: shapeStyle,
+                    bounceEnabled: state.settings.keyBounceEnabled,
+                    hint: state.isTrackpadActive ? nil : hint
                 )
                 .frame(width: key.visualFrame.width, height: key.visualFrame.height)
                 .position(x: key.visualFrame.midX, y: key.visualFrame.midY)
             }
 
-            SwipeTrailView(state: state, color: theme.selection)
+            SwipeTrailView(state: state, color: theme.selection, glow: state.settings.swipeTrailGlow)
 
             KeyTouchSurface(geometry: geometry, coordinator: coordinator)
 
@@ -161,12 +176,12 @@ private struct KeysLayer: View {
                     theme: theme,
                     containerWidth: size.width,
                     maxRise: metrics.topBarHeight + preview.visualFrame.minY - 1,
-                    cornerRadius: metrics.cornerRadius
+                    cornerRadius: cornerRadius
                 )
             }
 
             if let popup = state.accentPopup {
-                AccentPopupView(popup: popup, theme: theme, cornerRadius: metrics.cornerRadius)
+                AccentPopupView(popup: popup, theme: theme, cornerRadius: cornerRadius)
                     .offset(y: popup.frame.minY < -metrics.topBarHeight ? popup.anchor.maxY + 2 - popup.frame.minY : 0)
             }
         }

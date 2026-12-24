@@ -37,7 +37,7 @@ struct AIPanelView: View {
     @ViewBuilder
     private var content: some View {
         if !state.hasFullAccess {
-            message("lock.fill", tr("Les actions IA nécessitent l'Accès complet.\nRéglages › Général › Clavier › Claviers › Swyp."))
+            message("lock.fill", tr("Les actions IA nécessitent l'Accès complet.\nRéglages › Général › Clavier › Claviers › PixelSwyp."))
         } else if let live = ai.live {
             liveReview(live)
         } else if let studio = ai.studio {
@@ -47,10 +47,29 @@ struct AIPanelView: View {
         } else {
             switch ai.phase {
             case .menu:
-                if showSaved && !ai.showsTools && !state.settings.savedActions.isEmpty {
-                    savedMenu
-                } else {
-                    menu
+                VStack(spacing: 6) {
+                    if !ai.showsTools && ai.scope.kind != .empty {
+                        HStack(spacing: 6) {
+                            Button {
+                                feedback.selectionChanged()
+                                ai.applyLocalFrenchTypoFix()
+                            } label: {
+                                Label("Typo FR (hors ligne)", systemImage: "textformat.abc.dottedunderline")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(theme.primaryKey)
+                                    .padding(.horizontal, 11)
+                                    .frame(height: 28)
+                                    .background(Capsule().fill(theme.key))
+                            }
+                            .buttonStyle(.plain)
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    if showSaved && !ai.showsTools && !state.settings.savedActions.isEmpty {
+                        savedMenu
+                    } else {
+                        menu
+                    }
                 }
             case .running:
                 preview(placeholder: tr("\(ai.provider.displayName) réfléchit…"), showsProgress: true)

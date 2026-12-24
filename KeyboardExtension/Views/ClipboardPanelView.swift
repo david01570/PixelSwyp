@@ -8,6 +8,7 @@ struct ClipboardPanelView: View {
     let actions: KeyboardActionHandler
     let feedback: KeyFeedback
     let theme: KeyboardTheme
+    var onTranslate: ((String) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -75,18 +76,18 @@ struct ClipboardPanelView: View {
     @ViewBuilder
     private var content: some View {
         if !state.hasFullAccess {
-            PanelMessage(symbol: "lock.fill", text: tr("L'historique du presse-papiers nécessite l'Accès complet.\nRéglages › Général › Clavier › Claviers › Swyp."), theme: theme)
+            PanelMessage(symbol: "lock.fill", text: tr("L'historique du presse-papiers nécessite l'Accès complet.\nRéglages › Général › Clavier › Claviers › PixelSwyp."), theme: theme)
         } else if !state.settings.clipboardHistoryEnabled {
-            PanelMessage(symbol: "clipboard", text: tr("Historique désactivé. Activez-le dans l'app Swyp."), theme: theme)
+            PanelMessage(symbol: "clipboard", text: tr("Historique désactivé. Activez-le dans l'app PixelSwyp."), theme: theme)
         } else if clipboard.isBlockedByPastePermission && clipboard.items.isEmpty {
-            PanelMessage(symbol: "hand.raised", text: tr("iOS a bloqué la lecture du presse-papiers (autorisation de collage).\nRéglages › Swyp › Coller depuis d'autres apps › Autoriser, puis rouvrez le clavier."), theme: theme)
+            PanelMessage(symbol: "hand.raised", text: tr("iOS a bloqué la lecture du presse-papiers (autorisation de collage).\nRéglages › PixelSwyp › Coller depuis d'autres apps › Autoriser, puis rouvrez le clavier."), theme: theme)
         } else if clipboard.items.isEmpty {
             PanelMessage(symbol: "doc.on.clipboard", text: state.settings.clipboardExcludesSensitive
                          ? tr("Copie du texte pour le retrouver ici.\nCodes, mots de passe et cartes bancaires sont ignorés.")
                          : tr("Copie du texte pour le retrouver ici."), theme: theme)
         } else if clipboard.visible.isEmpty {
             PanelMessage(symbol: "magnifyingglass", text: clipboard.category == .image && !state.settings.clipboardImages
-                ? tr("Active Enregistrer les images dans Swyp › Presse-papiers.") : tr("Aucune copie trouvée."), theme: theme)
+                ? tr("Active Enregistrer les images dans PixelSwyp › Presse-papiers.") : tr("Aucune copie trouvée."), theme: theme)
         } else {
             GeometryReader { proxy in
                 ScrollView {
@@ -148,6 +149,20 @@ struct ClipboardPanelView: View {
                         clipboard.togglePin(item)
                     }
                     Menu {
+                        if item.kind == .text, let onTranslate {
+                            Button {
+                                onTranslate(item.pasteText(clean: state.settings.clipboardClean))
+                            } label: {
+                                Label("Traduire", systemImage: "character.bubble")
+                            }
+                        }
+                        if item.kind == .text {
+                            Button {
+                                actions.paste(FrenchTypoFixer.fix(item.pasteText(clean: state.settings.clipboardClean)))
+                            } label: {
+                                Label("Coller (typo FR corrigée)", systemImage: "checkmark.circle")
+                            }
+                        }
                         Button("Nouveau dossier") { clipboard.startSearch(filing: item) }
                         ForEach(clipboard.folders, id: \.self) { name in
                             Button(name) { clipboard.move(item.id, to: name) }

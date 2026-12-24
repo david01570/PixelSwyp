@@ -23,25 +23,28 @@ struct AppearanceSettings: View {
                     .buttonStyle(.borderless)
                     .accessibilityHint("Alterner entre les aperçus clair et sombre")
                 }
-                HStack(spacing: 0) {
-                    ForEach(KeyboardPalette.allCases, id: \.self) { palette in
-                        Button {
-                            settings.palette = palette
-                        } label: {
-                            Circle().fill(palette.color.gradient)
-                                .frame(width: 32, height: 32)
-                                .overlay {
-                                    if settings.palette == palette {
-                                        Image(systemName: "checkmark").font(.headline.bold()).foregroundStyle(.white)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(KeyboardPalette.allCases, id: \.self) { palette in
+                            Button {
+                                settings.palette = palette
+                            } label: {
+                                Circle().fill(palette.color.gradient)
+                                    .frame(width: 34, height: 34)
+                                    .overlay {
+                                        if settings.palette == palette {
+                                            Image(systemName: "checkmark").font(.headline.bold()).foregroundStyle(.white)
+                                        }
                                     }
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .contentShape(Rectangle())
+                                    .frame(minWidth: 40, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(palette.title)
+                            .accessibilityAddTraits(settings.palette == palette ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(palette.title)
-                        .accessibilityAddTraits(settings.palette == palette ? .isSelected : [])
                     }
+                    .padding(.horizontal, 4)
                 }
                 if settings.palette != .system {
                     HStack {
@@ -50,8 +53,16 @@ struct AppearanceSettings: View {
                             .tint(settings.palette.color).accessibilityLabel("Intensité du thème")
                     }
                 }
+                Picker("Style des touches", selection: $settings.keyShape) {
+                    ForEach(KeyShapeStyle.allCases) { style in
+                        Text(style.shortTitle).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Rebond des touches (Pixel)", isOn: $settings.keyBounceEnabled)
+                Toggle("Traînée lumineuse swipe", isOn: $settings.swipeTrailGlow)
             } footer: {
-                Text("Le thème s’adapte au mode clair ou sombre de chaque app.")
+                Text("Le thème s’adapte au mode clair ou sombre de chaque app. Noir OLED offre un contraste maximal.")
             }
 
             Section {
@@ -72,9 +83,12 @@ struct AppearanceSettings: View {
                 } label: {
                     Label("Barre et outils", systemImage: "rectangle.topthird.inset.filled")
                 }
-                Button("Rétablir l’apparence d’origine") {
-                    settings.palette = .system
+                Button("Rétablir l’apparence PixelSwyp") {
+                    settings.palette = .pixel
                     settings.intensity = KeyboardSettings().intensity
+                    settings.keyShape = .expressive
+                    settings.keyBounceEnabled = true
+                    settings.swipeTrailGlow = true
                     settings.heightPercent = 100
                     settings.hand = .center
                     settings.tools = KeyboardTool.allCases
@@ -84,10 +98,12 @@ struct AppearanceSettings: View {
                     settings.hiddenTools = []
                     previewDark = nil
                 }
-                .disabled(settings.palette == .system && settings.heightPercent == 100 &&
-                          settings.hand == .center && settings.tools == KeyboardTool.allCases &&
-                          settings.barEnabled && settings.aiPosition == .right &&
-                          settings.toolsPosition == .left && settings.hiddenTools.isEmpty)
+                .disabled(settings.palette == .pixel && settings.keyShape == .expressive &&
+                          settings.keyBounceEnabled && settings.swipeTrailGlow &&
+                          settings.heightPercent == 100 && settings.hand == .center &&
+                          settings.tools == KeyboardTool.allCases && settings.barEnabled &&
+                          settings.aiPosition == .right && settings.toolsPosition == .left &&
+                          settings.hiddenTools.isEmpty)
             }
         }
         .navigationTitle("Apparence")
@@ -116,8 +132,13 @@ struct AppearanceSettings: View {
                 let size = CGSize(width: proxy.size.width - inset, height: proxy.size.height)
                 let geometry = KeyboardGeometry(rows: rows, size: size, metrics: previewMetrics,
                     rowWeights: LayoutProvider.rowWeights(rowCount: rows.count, numberRow: settings.numberRow, mode: .letters))
+                let radius = settings.keyShape.cornerRadius(base: 5, isPhone: true)
                 ForEach(geometry.keys) { key in
-                    RoundedRectangle(cornerRadius: 5).fill(key.kind == .returnKey ? theme.primaryKey : theme.key)
+                    let isReturn = key.kind == .returnKey
+                    let fill: Color = isReturn ? theme.primaryKey
+                        : (settings.keyShape == .borderless ? .clear : (key.kind == .shift || key.kind == .delete || key.kind == .modeSwitch(.numbers) ? theme.specialKey : theme.key))
+                    RoundedRectangle(cornerRadius: isReturn && settings.keyShape == .expressive ? 14 : radius, style: .continuous)
+                        .fill(fill)
                         .overlay { label(key.kind).font(.system(size: 12)).minimumScaleFactor(0.6) }
                         .frame(width: key.visualFrame.width, height: key.visualFrame.height)
                         .position(x: key.visualFrame.midX + (settings.hand == .right ? inset : 0), y: key.visualFrame.midY)

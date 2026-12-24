@@ -1,0 +1,90 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "Bundle ID de base (modifiable au re-sign dans SideStore/AltStore/Sideloadly)"
+        required: false
+        default: "com.pixelswyp.keyboard"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      SWYP_BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'com.pixelswyp.keyboard' }}
+      SWYP_ICLOUD: "NO"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          cat <<EOF > Config/Local.xcconfig
+          APP_BUNDLE_ID = ${SWYP_BUNDLE_ID}
+          SWYP_ICLOUD = NO
+          EOF
+          xcodegen generate
+
+      - name: Build unsigned Release app for iOS device
+        run: |
+          xcodebuild \
+            -project Swyp.xcodeproj \
+            -scheme Swyp \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package PixelSwyp.ipa
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/KeyboardApp.app"
+          test -d "$APP_PATH"
+          rm -rf build/ipa Payload PixelSwyp.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/PixelSwyp.app
+          # Nettoyage des profils éventuels pour un re-sign propre dans SideStore / AltStore / Sideloadly.
+          find Payload -name "embedded.mobileprovision" -delete
+          # Signature ad-hoc légère pour les installateurs qui vérifient la structure Mach-O avant re-sign.
+          if [ -d "Payload/PixelSwyp.app/Frameworks/SharedKit.framework" ]; then
+            codesign --force --sign - --timestamp=none Payload/PixelSwyp.app/Frameworks/SharedKit.framework
+          fi
+          if [ -d "Payload/PixelSwyp.app/PlugIns/KeyboardExtension.appex" ]; then
+            codesign --force --sign - --timestamp=none Payload/PixelSwyp.app/PlugIns/KeyboardExtension.appex
+          fi
+          codesign --force --sign - --timestamp=none Payload/PixelSwyp.app
+          zip -qry PixelSwyp.ipa Payload
+          ls -lh PixelSwyp.ipa
+
+      - name: Upload PixelSwyp.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PixelSwyp-ipa
+          path: PixelSwyp.ipa
+          retention-days: 30
+
+      - name: Publish GitHub Release (on tag or manual release)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: PixelSwyp.ipa
+          generate_release_notes: true

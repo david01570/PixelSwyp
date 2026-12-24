@@ -23,27 +23,54 @@ struct KeyView: View {
     let isEnabled: Bool
     let theme: KeyboardTheme
     let cornerRadius: CGFloat
+    var shapeStyle: KeyShapeStyle = .expressive
+    var bounceEnabled: Bool = true
+    var hint: String? = nil
+
+    private var effectiveCornerRadius: CGFloat {
+        if shapeStyle == .expressive && style == .primary {
+            return 22
+        }
+        return cornerRadius
+    }
 
     var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: effectiveCornerRadius, style: .continuous)
+        shape
             .fill(fill)
-            .shadow(color: theme.shadow, radius: 0, x: 0, y: 1)
+            .shadow(color: shapeStyle == .borderless && !isPressed && style != .primary ? .clear : theme.shadow,
+                    radius: shapeStyle == .expressive ? 0.5 : 0, x: 0, y: 1)
+            .overlay {
+                if let hint, style == .character {
+                    Text(hint)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(theme.secondaryText.opacity(0.75))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(.top, 2.5)
+                        .padding(.trailing, 4)
+                }
+            }
             .overlay {
                 content
                     .foregroundStyle(style == .primary ? theme.primaryForeground : theme.foreground)
                     .opacity(isEnabled ? 1 : 0.4)
             }
+            .scaleEffect(bounceEnabled && isPressed ? 0.91 : 1.0)
+            .animation(bounceEnabled ? .spring(response: 0.22, dampingFraction: 0.56) : nil, value: isPressed)
             .allowsHitTesting(false)
     }
 
     private var fill: Color {
+        if shapeStyle == .borderless && !isPressed && style != .primary {
+            return .clear
+        }
         switch (style, isPressed) {
         case (.character, false): theme.key
         case (.character, true): theme.keyPressed
         case (.special, false): theme.specialKey
         case (.special, true): theme.specialKeyPressed
         case (.primary, false): theme.primaryKey
-        case (.primary, true): theme.primaryKey.opacity(0.7)
+        case (.primary, true): theme.primaryKey.opacity(0.75)
         }
     }
 
@@ -58,7 +85,7 @@ struct KeyView: View {
                 .padding(.horizontal, 2)
         case .symbol(let name):
             Image(systemName: name)
-                .font(.system(size: 19, weight: .regular))
+                .font(.system(size: 19, weight: shapeStyle == .expressive ? .medium : .regular))
         case .emoji:
             // La variante inverse de ce symbole change de remplissage en mode sombre.
             Image(systemName: "face.smiling.inverse")

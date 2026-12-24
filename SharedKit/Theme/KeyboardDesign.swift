@@ -46,10 +46,44 @@ public enum KeyboardTool: String, CaseIterable, Sendable {
     }
 }
 
-public enum KeyboardPalette: String, CaseIterable, Sendable {
-    case system, iris, ocean, mint, rose, graphite
+public enum KeyShapeStyle: String, CaseIterable, Sendable, Identifiable {
+    case expressive, classic, borderless
+
+    public var id: String { rawValue }
+
     public var title: String {
         switch self {
+        case .expressive: tr("Material 3 Expressive")
+        case .classic: tr("Classique")
+        case .borderless: tr("Sans bordures")
+        }
+    }
+
+    public var shortTitle: String {
+        switch self {
+        case .expressive: tr("Pixel M3")
+        case .classic: tr("Classique")
+        case .borderless: tr("Épuré")
+        }
+    }
+
+    public func cornerRadius(base: CGFloat, isPhone: Bool) -> CGFloat {
+        switch self {
+        case .expressive: isPhone ? 12 : 14
+        case .classic: base
+        case .borderless: 10
+        }
+    }
+}
+
+public enum KeyboardPalette: String, CaseIterable, Sendable {
+    case pixel, sage, terracotta, amoled, system, iris, ocean, mint, rose, graphite
+    public var title: String {
+        switch self {
+        case .pixel: tr("Pixel You")
+        case .sage: tr("Sauge Pixel")
+        case .terracotta: tr("Corail Pixel")
+        case .amoled: tr("Noir OLED")
         case .system: tr("Système")
         case .iris: tr("Iris")
         case .ocean: tr("Océan")
@@ -60,6 +94,10 @@ public enum KeyboardPalette: String, CaseIterable, Sendable {
     }
     public var color: Color {
         switch self {
+        case .pixel: Color(red: 0.11, green: 0.45, blue: 0.91)       // Google Pixel M3 blue
+        case .sage: Color(red: 0.24, green: 0.50, blue: 0.36)        // Pixel Sage green
+        case .terracotta: Color(red: 0.80, green: 0.34, blue: 0.24)  // Material You Coral
+        case .amoled: Color(red: 0.08, green: 0.08, blue: 0.10)      // Pure OLED dark
         case .system: .blue
         case .iris: Color(red: 0.40, green: 0.26, blue: 0.88)
         case .ocean: Color(red: 0, green: 0.38, blue: 0.75)
@@ -73,20 +111,55 @@ public enum KeyboardPalette: String, CaseIterable, Sendable {
         var theme = KeyboardTheme.system(dark: dark, reduceTransparency: reduceTransparency)
         guard self != .system else { return theme }
         let strength = min(1, max(0, intensity))
+        if self == .amoled {
+            let accent = Color(red: 0.42, green: 0.65, blue: 1.0)
+            if dark {
+                theme.background = Color.black.opacity(reduceTransparency ? 1 : 0.85 + 0.15 * strength)
+                theme.key = Color(red: 0.11, green: 0.11, blue: 0.13)
+                theme.keyPressed = Color(red: 0.22, green: 0.24, blue: 0.29)
+                theme.specialKey = Color(red: 0.06, green: 0.07, blue: 0.09)
+                theme.specialKeyPressed = Color(red: 0.16, green: 0.18, blue: 0.23)
+                theme.primaryKey = accent
+                theme.primaryForeground = .black
+                theme.selection = accent
+                theme.popup = Color(red: 0.16, green: 0.17, blue: 0.20)
+                theme.shadow = .clear
+            } else {
+                theme.background = Color(white: 0.94).opacity(reduceTransparency ? 1 : 0.88 + 0.12 * strength)
+                theme.key = .white
+                theme.keyPressed = Color(white: 0.86)
+                theme.specialKey = Color(white: 0.86)
+                theme.specialKeyPressed = Color(white: 0.78)
+                theme.primaryKey = Color(red: 0.08, green: 0.08, blue: 0.10)
+                theme.primaryForeground = .white
+                theme.selection = Color(red: 0.11, green: 0.45, blue: 0.91)
+                theme.popup = .white
+                theme.shadow = Color.black.opacity(0.08)
+            }
+            return theme
+        }
         let rgb = color.resolve(in: EnvironmentValues())
         func shade(_ white: Double, _ amount: Double) -> Color {
             func channel(_ component: Float) -> Double { Double(component) * (1 - amount) + white * amount }
             return Color(red: channel(rgb.red), green: channel(rgb.green), blue: channel(rgb.blue))
         }
-        let base = dark ? shade(0, 0.72) : shade(1, 0.78)
-        theme.background = base.opacity(reduceTransparency ? 1 : 0.25 + 0.75 * strength)
-        theme.key = dark ? shade(0, 0.42 - strength * 0.28) : shade(1, 1 - strength * 0.12)
-        theme.keyPressed = shade(1, dark ? 0.22 : 0.65)
-        theme.specialKey = theme.key
-        theme.specialKeyPressed = theme.keyPressed
-        theme.primaryKey = dark ? shade(1, 0.14) : color
+        let isPixelFamily = self == .pixel || self == .sage || self == .terracotta
+        let base = dark ? shade(0, isPixelFamily ? 0.80 : 0.72) : shade(1, isPixelFamily ? 0.86 : 0.78)
+        theme.background = base.opacity(reduceTransparency ? 1 : (isPixelFamily ? 0.72 + 0.28 * strength : 0.25 + 0.75 * strength))
+        theme.key = dark ? shade(0, (isPixelFamily ? 0.62 : 0.42) - strength * 0.16) : shade(1, 1 - strength * 0.05)
+        theme.keyPressed = shade(1, dark ? 0.24 : 0.68)
+        // Touches spéciales en conteneur tonal Material 3 (différenciation subtile façon Pixel/Gboard).
+        theme.specialKey = isPixelFamily
+            ? (dark ? shade(0, 0.70 - strength * 0.10) : shade(1, 0.78 - strength * 0.10))
+            : theme.key
+        theme.specialKeyPressed = isPixelFamily
+            ? (dark ? shade(1, 0.18) : shade(1, 0.60))
+            : theme.keyPressed
+        theme.primaryKey = dark ? shade(1, isPixelFamily ? 0.22 : 0.14) : color
+        theme.primaryForeground = dark && isPixelFamily ? Color(white: 0.08) : .white
         theme.selection = theme.primaryKey
-        theme.popup = theme.key
+        theme.popup = dark ? shade(0, isPixelFamily ? 0.50 : 0.42) : .white
+        theme.shadow = dark ? .clear : Color.black.opacity(0.08)
         return theme
     }
 }

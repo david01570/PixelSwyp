@@ -155,6 +155,9 @@ final class KeyboardViewController: UIInputViewController {
         // Pour l'app : « clavier actif, Accès complet » (sans Accès complet, l'App Group est illisible).
         if hasFullAccess {
             AppGroup.userDefaults.set(Date().timeIntervalSince1970, forKey: AppGroup.keyboardLastSeenKey)
+            state.pendingDictation = PendingDictationStore().load()
+        } else {
+            state.pendingDictation = nil
         }
         suggestions.prepare()
         emoji.prepare()

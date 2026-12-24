@@ -13,8 +13,16 @@ public enum BarPosition: String, CaseIterable, Sendable {
 
 /// Réglages modifiables dans l'app et lus par le clavier.
 public struct KeyboardSettings: Sendable, Equatable {
-    public var palette: KeyboardPalette = .system
-    public var intensity = 0.7
+    public var palette: KeyboardPalette = .pixel
+    public var intensity = 0.8
+    public var keyShape: KeyShapeStyle = .expressive
+    public var keyBounceEnabled = true
+    public var numberHintsEnabled = true
+    public var swipeTrailGlow = true
+    public var backspaceSwipeDelete = true
+    public var showsDictationButton = true
+    public var dictationMode: DictationMode = .rambler
+    public var aiRamblerPolish = false
     public var hand: HandPosition = .center
     public var heightPercent = 100
     public var tools = KeyboardTool.allCases
@@ -25,16 +33,16 @@ public struct KeyboardSettings: Sendable, Equatable {
     public var visibleTools: [KeyboardTool] { tools.filter { !hiddenTools.contains($0) } }
     public var toolsButton: BarPosition { visibleTools.isEmpty ? .hidden : toolsPosition }
     public var showsMainBar: Bool {
-        barEnabled && (predictionsEnabled || toolsButton != .hidden || aiPosition != .hidden)
+        barEnabled && (predictionsEnabled || toolsButton != .hidden || aiPosition != .hidden || showsDictationButton)
     }
-    public var layout: KeyboardLayoutType = .standard(for: AppLanguage.current)
-    /// Langues de frappe actives, au moins une. La première sert à l'ouverture du clavier.
-    public var languages: [Language] = AppLanguage.typingLanguages
+    public var layout: KeyboardLayoutType = .azerty
+    /// Langues de frappe actives, au moins une. Par défaut : Français uniquement (AZERTY).
+    public var languages: [Language] = [.french]
     /// Langue des menus de l'app et du clavier ; nil : celle de l'iPhone.
     public var menuLanguage: Language?
     public var showsEmojiKey = true
-    /// Rangée de chiffres 1–0 au-dessus des lettres.
-    public var numberRow = false
+    /// Rangée de chiffres 1–0 au-dessus des lettres (activée par défaut façon Gboard/Pixel).
+    public var numberRow = true
     /// Touche « . » à droite de la barre d'espace (page des lettres, iPhone).
     public var showsPeriodKey = true
     public var hapticsEnabled = true
@@ -97,6 +105,14 @@ public struct SettingsStore {
     private enum Key {
         static let palette = "settings.palette"
         static let intensity = "settings.intensity"
+        static let keyShape = "settings.keyShape"
+        static let keyBounce = "settings.keyBounceEnabled"
+        static let numberHints = "settings.numberHintsEnabled"
+        static let swipeTrailGlow = "settings.swipeTrailGlow"
+        static let backspaceSwipeDelete = "settings.backspaceSwipeDelete"
+        static let showsDictationButton = "settings.showsDictationButton"
+        static let dictationMode = "settings.dictationMode"
+        static let aiRamblerPolish = "settings.aiRamblerPolish"
         static let hand = "settings.hand"
         static let height = "settings.heightPercent"
         static let barEnabled = "settings.barEnabled"
@@ -143,10 +159,18 @@ public struct SettingsStore {
 
     public func load() -> KeyboardSettings {
         var settings = KeyboardSettings()
-        settings.palette = KeyboardPalette(rawValue: defaults.string(forKey: Key.palette) ?? "") ?? .system
+        settings.palette = KeyboardPalette(rawValue: defaults.string(forKey: Key.palette) ?? "") ?? .pixel
         settings.hand = HandPosition(rawValue: defaults.string(forKey: Key.hand) ?? "") ?? .center
         settings.heightPercent = min(115, max(90, defaults.object(forKey: Key.height) as? Int ?? 100))
-        settings.intensity = min(1, max(0, defaults.object(forKey: Key.intensity) as? Double ?? 0.7))
+        settings.intensity = min(1, max(0, defaults.object(forKey: Key.intensity) as? Double ?? 0.8))
+        settings.keyShape = KeyShapeStyle(rawValue: defaults.string(forKey: Key.keyShape) ?? "") ?? .expressive
+        settings.keyBounceEnabled = bool(Key.keyBounce, default: settings.keyBounceEnabled)
+        settings.numberHintsEnabled = bool(Key.numberHints, default: settings.numberHintsEnabled)
+        settings.swipeTrailGlow = bool(Key.swipeTrailGlow, default: settings.swipeTrailGlow)
+        settings.backspaceSwipeDelete = bool(Key.backspaceSwipeDelete, default: settings.backspaceSwipeDelete)
+        settings.showsDictationButton = bool(Key.showsDictationButton, default: settings.showsDictationButton)
+        settings.dictationMode = DictationMode(rawValue: defaults.string(forKey: Key.dictationMode) ?? "") ?? .rambler
+        settings.aiRamblerPolish = bool(Key.aiRamblerPolish, default: settings.aiRamblerPolish)
         settings.barEnabled = bool(Key.barEnabled, default: true)
         settings.toolsPosition = BarPosition(rawValue: defaults.string(forKey: Key.toolsPosition) ?? "") ?? .left
         settings.aiPosition = BarPosition(rawValue: defaults.string(forKey: Key.aiPosition) ?? "") ?? .right
@@ -198,6 +222,14 @@ public struct SettingsStore {
         defaults.set(settings.hand.rawValue, forKey: Key.hand)
         defaults.set(settings.heightPercent, forKey: Key.height)
         defaults.set(settings.intensity, forKey: Key.intensity)
+        defaults.set(settings.keyShape.rawValue, forKey: Key.keyShape)
+        defaults.set(settings.keyBounceEnabled, forKey: Key.keyBounce)
+        defaults.set(settings.numberHintsEnabled, forKey: Key.numberHints)
+        defaults.set(settings.swipeTrailGlow, forKey: Key.swipeTrailGlow)
+        defaults.set(settings.backspaceSwipeDelete, forKey: Key.backspaceSwipeDelete)
+        defaults.set(settings.showsDictationButton, forKey: Key.showsDictationButton)
+        defaults.set(settings.dictationMode.rawValue, forKey: Key.dictationMode)
+        defaults.set(settings.aiRamblerPolish, forKey: Key.aiRamblerPolish)
         defaults.set(settings.barEnabled, forKey: Key.barEnabled)
         defaults.set(settings.toolsPosition.rawValue, forKey: Key.toolsPosition)
         defaults.set(settings.aiPosition.rawValue, forKey: Key.aiPosition)

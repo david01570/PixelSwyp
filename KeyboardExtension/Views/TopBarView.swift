@@ -75,8 +75,14 @@ struct TopBarView: View {
                 HStack(spacing: 0) {
                     if state.settings.toolsButton == .left { toolbarToggle }
                     if state.settings.aiPosition == .left { sparkleButton }
-                    if ai.canUndo { aiUndoChip }
-                    else { suggestionsOrBanner }
+                    if let dictation = state.pendingDictation {
+                        pendingDictationChip(dictation)
+                    } else if ai.canUndo {
+                        aiUndoChip
+                    } else {
+                        suggestionsOrBanner
+                    }
+                    if state.settings.showsDictationButton && state.hasFullAccess { micButton }
                     if state.settings.aiPosition == .right { sparkleButton }
                     if state.settings.toolsButton == .right { toolbarToggle }
                 }
@@ -95,6 +101,64 @@ struct TopBarView: View {
         }
         .frame(width: 44 + 2 * sideMargin, height: state.metrics.topBarHeight)
         .padding(state.settings.toolsButton == .right ? .trailing : .leading, -sideMargin)
+    }
+
+    // MARK: Dictée Rambler
+
+    private var micButton: some View {
+        Button {
+            feedback.selectionChanged()
+            DictationLauncher.open(from: ai.controller)
+        } label: {
+            Image(systemName: "mic.fill")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(theme.secondaryText)
+                .frame(width: 38, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("pixelswyp.mic")
+        .accessibilityLabel("Dictée vocale Rambler")
+    }
+
+    private func pendingDictationChip(_ dictation: PendingDictation) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                feedback.keyDown(.space)
+                ai.insertDictation(dictation.text)
+                PendingDictationStore().clear()
+                state.pendingDictation = nil
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.primaryForeground)
+                    Text(dictation.text)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(theme.primaryForeground)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(Capsule().fill(theme.primaryKey))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Insérer la dictée : \(dictation.text)")
+
+            Button {
+                feedback.selectionChanged()
+                PendingDictationStore().clear()
+                state.pendingDictation = nil
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(theme.secondaryText)
+                    .frame(width: 30, height: 34)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Ignorer la dictée")
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: Actions IA
@@ -254,8 +318,8 @@ struct TopBarView: View {
                 feedback.selectionChanged()
                 _ = ai.undoIfPossible()
             } label: {
-                Label(undoTitle, systemImage: "arrow.uturn.backward")
-                    .font(.system(size: 15))
+                Label(ai.undoCount > 1 ? "\(undoTitle) (\(ai.undoCount))" : undoTitle, systemImage: "arrow.uturn.backward")
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(theme.foreground)
                     .padding(.horizontal, 12)
                     .frame(height: 34)

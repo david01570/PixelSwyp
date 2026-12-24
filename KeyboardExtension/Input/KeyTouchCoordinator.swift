@@ -19,6 +19,8 @@ final class KeyTouchCoordinator {
         var swipePath: [CGPoint]?
         /// Position juste avant l'activation du trackpad, pour ignorer la dérive pendant l'appui.
         var spacePoint: CGPoint?
+        /// Position horizontale du dernier effacement de mot par glissement gauche sur ⌫ (style Gboard).
+        var deleteSwipeX: CGFloat?
         /// Le toucher UIKit lui-même : sa phase dit si le doigt est encore posé,
         /// même si un évènement de fin n'est jamais arrivé.
         weak var uiTouch: UITouch?
@@ -104,6 +106,26 @@ final class KeyTouchCoordinator {
 
         if case .globe = touch.key.kind {
             if let event { actions.handleInputModeList(from: view, event: event) }
+            return
+        }
+
+        // Geste Gboard : glisser vers la gauche sur ⌫ efface mot par mot.
+        if case .delete = touch.key.kind, state.settings.backspaceSwipeDelete {
+            let step = max(24, geometry.keyPitch * 0.58)
+            if let lastX = touch.deleteSwipeX {
+                if lastX - point.x >= step {
+                    actions.deleteWordBackward()
+                    feedback.selectionChanged()
+                    touch.deleteSwipeX = point.x
+                    touches[id] = touch
+                }
+            } else if touch.startPoint.x - point.x >= step {
+                deleteRepeater.stop()
+                actions.deleteWordBackward()
+                feedback.selectionChanged()
+                touch.deleteSwipeX = point.x
+                touches[id] = touch
+            }
             return
         }
 

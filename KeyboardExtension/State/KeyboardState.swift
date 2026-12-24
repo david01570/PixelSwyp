@@ -29,9 +29,11 @@ final class KeyboardState {
     var isReturnKeyEnabled = true
 
     // Suggestions
-    var language: Language = AppLanguage.current
+    var language: Language = .french
     var suggestions: [Suggestion] = []
     var hasPendingAutocorrection = false
+    /// Dictée Rambler prête à être insérée au retour depuis l'app compagnon.
+    var pendingDictation: PendingDictation?
 
     /// Tracé du swipe en cours. Lu uniquement par SwipeTrailView, pour que
     /// seul le tracé se redessine à chaque mouvement du doigt.

@@ -30,11 +30,21 @@ struct KeyboardThemeTests {
         defer { defaults.removePersistentDomain(forName: id) }
         let store = SettingsStore(defaults: defaults)
         var settings = store.load()
-        #expect(settings.heightPercent == 100 && settings.hand == .center && settings.palette == .system)
+        #expect(settings.heightPercent == 100 && settings.hand == .center && settings.palette == .pixel)
+        #expect(settings.layout == .azerty && settings.languages == [.french] && settings.numberRow)
+        #expect(settings.keyShape == .expressive && settings.dictationMode == .rambler)
         settings.palette = .mint
         settings.hand = .right
         settings.intensity = 0.4
         settings.heightPercent = 110
+        settings.keyShape = .borderless
+        settings.keyBounceEnabled = false
+        settings.numberHintsEnabled = false
+        settings.swipeTrailGlow = false
+        settings.backspaceSwipeDelete = false
+        settings.showsDictationButton = false
+        settings.dictationMode = .verbatim
+        settings.aiRamblerPolish = true
         settings.tools.reverse()
         settings.barEnabled = false
         settings.toolsPosition = .right

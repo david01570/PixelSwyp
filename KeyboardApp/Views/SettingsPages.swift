@@ -118,6 +118,9 @@ struct TypingSettingsView: View {
                 Toggle("Majuscule automatique", isOn: $settings.autoCapitalization)
                 Toggle("Double espace → « . »", isOn: $settings.doubleSpacePeriod)
                 Toggle("Écriture gestuelle (swipe)", isOn: $settings.swipeEnabled)
+                Toggle("Glisser gauche sur ⌫ (effacer mot)", isOn: $settings.backspaceSwipeDelete)
+                Toggle("Indices chiffres sur AZERTY", isOn: $settings.numberHintsEnabled)
+                Toggle("Bouton Micro Rambler", isOn: $settings.showsDictationButton)
                 Toggle("Aperçu des touches", isOn: $settings.keyPreviewEnabled)
             } header: {
                 Text("Saisie")

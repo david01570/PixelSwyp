@@ -63,7 +63,7 @@ targets:
     info:
       path: KeyboardExtension/Info.plist
       properties:
-        CFBundleDisplayName: Swyp
+        CFBundleDisplayName: PixelSwyp
         CFBundleLocalizations: [fr, en, es]
         AppGroupIdentifier: $(APP_GROUP_ID)
         # Keychain partagé (clé API) : même valeur que l'entitlement keychain-access-groups.
@@ -92,7 +92,7 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
 
-  # L'app conteneur : réglages, onboarding et snippets.
+  # L'app conteneur : réglages, onboarding, dictée Rambler et snippets.
   KeyboardApp:
     type: application
     platform: iOS
@@ -103,11 +103,17 @@ targets:
     info:
       path: KeyboardApp/Info.plist
       properties:
-        CFBundleDisplayName: Swyp
+        CFBundleDisplayName: PixelSwyp
         CFBundleLocalizations: [fr, en, es]
         AppGroupIdentifier: $(APP_GROUP_ID)
         # Keychain partagé (clé API) : même valeur que l'entitlement keychain-access-groups.
         KeychainAccessGroup: $(AppIdentifierPrefix)$(KEYCHAIN_GROUP_ID)
+        NSMicrophoneUsageDescription: "PixelSwyp utilise le micro uniquement pendant la dictée vocale Rambler que tu lances."
+        NSSpeechRecognitionUsageDescription: "PixelSwyp transcrit ta voix en français (sur l’iPhone dès que possible) pour la dictée Rambler."
+        CFBundleURLTypes:
+          - CFBundleURLName: $(APP_BUNDLE_ID)
+            CFBundleURLSchemes:
+              - pixelswyp
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

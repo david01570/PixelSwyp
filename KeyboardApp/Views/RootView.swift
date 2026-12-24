@@ -10,6 +10,7 @@ struct RootView: View {
     @State private var lastSeen = AppGroup.keyboardLastSeen
     @State private var hasGIFKey = false
     @Bindable private var studio = ImageStudioRoute.shared
+    @Bindable private var dictationRoute = DictationRoute.shared
     private var cloud = CloudSyncCenter.shared
     @State private var showsSetup = false
     @FocusState private var testing: Bool
@@ -31,8 +32,8 @@ struct RootView: View {
                         }
                     }
             }
-            // Titre porté par l'en-tête (« Swyp » une seule fois) ; « Swyp » reste le titre de retour.
-            .navigationTitle("Swyp")
+            // Titre porté par l'en-tête (« PixelSwyp » une seule fois) ; reste le titre de retour.
+            .navigationTitle("PixelSwyp")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
@@ -47,6 +48,9 @@ struct RootView: View {
             }
             .sheet(isPresented: $studio.presented) {
                 DirectImageStudio(studio: PictureStudio(provider: model.settings.imageProvider))
+            }
+            .sheet(isPresented: $dictationRoute.presented) {
+                DictationView(settings: $model.settings, autoStart: dictationRoute.autoStart)
             }
             .sheet(isPresented: $showsSetup) { setupSheet }
             .onChange(of: model.settings) {
@@ -115,6 +119,11 @@ struct RootView: View {
             }
 
             Section {
+                Button { dictationRoute.open(autoStart: false) } label: {
+                    SettingsRow(title: tr("Dictée Rambler"), symbol: "waveform.and.mic", color: .blue,
+                                value: model.settings.dictationMode.shortTitle)
+                }
+                .foregroundStyle(.primary)
                 NavigationLink {
                     ClipboardSettingsView(settings: $model.settings)
                 } label: {
@@ -164,7 +173,7 @@ struct RootView: View {
             }
 
             Section("Essai") {
-                TextField("Tape ici pour essayer Swyp", text: $testText, axis: .vertical)
+                TextField("Tape ici pour essayer PixelSwyp", text: $testText, axis: .vertical)
                     .lineLimit(3...8)
                     .focused($testing)
                     .id("essai")
@@ -187,7 +196,7 @@ struct RootView: View {
                 .frame(width: 58, height: 58)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 5) {
-                Text("Swyp")
+                Text("PixelSwyp")
                     .font(.largeTitle.weight(.bold))
                 statusChip
             }
@@ -222,15 +231,15 @@ struct RootView: View {
         } header: {
             Text("Activer le clavier")
         } footer: {
-            Text("Cette section disparaît dès que Swyp a servi avec l'Accès complet. Elle reste accessible avec ? en haut à droite.")
+            Text("Cette section disparaît dès que PixelSwyp a servi avec l'Accès complet. Elle reste accessible avec ? en haut à droite.")
         }
     }
 
     private var setupSteps: some View {
         VStack(alignment: .leading, spacing: 12) {
-            step(1, tr("Ouvre Réglages › Swyp › Claviers."))
-            step(2, tr("Active « Swyp », puis « Autoriser l'accès complet »."))
-            step(3, tr("Dans un champ de texte, maintiens 🌐 et choisis Swyp."))
+            step(1, tr("Ouvre Réglages › PixelSwyp › Claviers."))
+            step(2, tr("Active « PixelSwyp », puis « Autoriser l'accès complet »."))
+            step(3, tr("Dans un champ de texte, maintiens 🌐 et choisis PixelSwyp."))
         }
         .padding(.vertical, 6)
     }
@@ -241,7 +250,7 @@ struct RootView: View {
                 Section {
                     setupSteps
                 } footer: {
-                    Text("L'accès complet sert à partager les réglages avec le clavier, à l'haptique, au presse-papiers, aux snippets, à l'IA et aux GIF. Sans lui, Swyp fonctionne en mode simple.")
+                    Text("L'accès complet sert à partager les réglages avec le clavier, à l'haptique, au presse-papiers, aux snippets, à l'IA, à la dictée Rambler et aux GIF. Sans lui, PixelSwyp fonctionne en mode simple.")
                 }
                 Section {
                     Button {

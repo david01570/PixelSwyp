@@ -67,6 +67,54 @@ struct AIPanelView: View {
         }
     }
 
+    /// Barre horizontale rapide façon PixelBoard : styles & actions en 1 tap au-dessus de la grille.
+    private var pixelQuickStrip: some View {
+        let hasText = ai.scope.kind != .empty
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if hasText {
+                    quickPill(tr("Typo FR"), symbol: "textformat.abc.dottedunderline", accent: true) {
+                        ai.applyLocalFrenchTypoFix()
+                    }
+                    quickPill(tr("Corriger"), symbol: "checkmark.circle") {
+                        ai.run(.fix)
+                    }
+                    quickPill(tr("Expressif"), symbol: "sparkles.rectangle.stack") {
+                        ai.run(.expressive)
+                    }
+                    quickPill(tr("Concis"), symbol: "arrow.down.right.and.arrow.up.left") {
+                        ai.run(.shorten)
+                    }
+                    quickPill(tr("Formel"), symbol: "briefcase") {
+                        ai.run(.formal)
+                    }
+                    quickPill(tr("Amical"), symbol: "face.smiling") {
+                        ai.run(.friendly)
+                    }
+                }
+                quickPill(tr("Traduire"), symbol: "character.bubble", accent: !hasText) {
+                    ai.startLive()
+                }
+            }
+            .padding(.vertical, 1)
+        }
+    }
+
+    private func quickPill(_ title: String, symbol: String, accent: Bool = false, action: @escaping () -> Void) -> some View {
+        Button {
+            feedback.selectionChanged()
+            action()
+        } label: {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(accent ? theme.primaryForeground : theme.foreground)
+                .padding(.horizontal, 10)
+                .frame(height: 29)
+                .background(Capsule().fill(accent ? theme.primaryKey : theme.key))
+        }
+        .buttonStyle(.plain)
+    }
+
     private var sourcePreview: some View {
         VStack(spacing: 6) {
             ScrollView {

@@ -11,9 +11,9 @@ on:
         required: false
         default: "com.pixelswyp.keyboard"
       runner:
-        description: "Runner macOS (macos-26 rapide ou xcode-27)"
+        description: "Runner macOS (macos-26-intel dispo tout de suite, macos-26 ou xcode-27)"
         required: false
-        default: "macos-26"
+        default: "macos-26-intel"
 
 permissions:
   contents: write
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build-ipa:
-    runs-on: ${{ github.event.inputs.runner || 'macos-26' }}
+    runs-on: ${{ github.event.inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 45
     env:
       SWYP_BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'com.pixelswyp.keyboard' }}
@@ -52,7 +52,7 @@ jobs:
           DEVELOPER_DIR="$DEV" xcodebuild -version
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
 
       - name: Generate Xcode project
         run: |

@@ -106,14 +106,12 @@ struct TopBarView: View {
     // MARK: Dictée Rambler
 
     private var micButton: some View {
-        Button {
-            feedback.selectionChanged()
-            DictationLauncher.open(from: ai.controller)
-        } label: {
+        Link(destination: DictationLauncher.url) {
             Image(systemName: "mic.fill")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(theme.secondaryText)
-                .frame(width: 38, height: 44)
+                .frame(width: 40, height: 44)
+                .background(Color.black.opacity(0.002))
                 .contentShape(Rectangle())
         }
         .accessibilityIdentifier("pixelswyp.mic")

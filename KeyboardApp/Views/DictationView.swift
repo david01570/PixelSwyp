@@ -42,23 +42,26 @@ final class RamblerDictationController {
         }
     }
 
-    func startRecording() async {
+    func startRecording(allowNetworkFallback: Bool = true) async {
         errorMessage = nil
-        statusMessage = nil
+        statusMessage = tr("Préparation du micro…")
         savedForKeyboard = false
 
         let speechAuthorized = await requestSpeechPermission()
         guard speechAuthorized else {
             errorMessage = tr("Autorisation de reconnaissance vocale refusée. Active-la dans Réglages › PixelSwyp.")
+            statusMessage = nil
             return
         }
         let micAuthorized = await requestMicPermission()
         guard micAuthorized else {
             errorMessage = tr("Autorisation micro refusée. Active-la dans Réglages › PixelSwyp.")
+            statusMessage = nil
             return
         }
         guard let recognizer, recognizer.isAvailable else {
             errorMessage = tr("La dictée vocale française est momentanément indisponible.")
+            statusMessage = nil
             return
         }
 
@@ -73,7 +76,8 @@ final class RamblerDictationController {
 
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
-            if recognizer.supportsOnDeviceRecognition {
+            let useOnDevice = recognizer.supportsOnDeviceRecognition && allowNetworkFallback
+            if useOnDevice {
                 request.requiresOnDeviceRecognition = true
                 statusMessage = tr("Écoute sur l’iPhone (hors ligne)…")
             } else {
@@ -103,6 +107,12 @@ final class RamblerDictationController {
                         }
                     }
                     if let errorDescription, self.isRecording {
+                        // Si le modèle hors ligne français n'est pas encore téléchargé, bascule automatique en ligne.
+                        if useOnDevice && self.rawTranscript.isEmpty && errorCode != 216 {
+                            self.stopRecording()
+                            await self.startRecording(allowNetworkFallback: false)
+                            return
+                        }
                         // Code 216/1110 = annulation normale ou silence court.
                         if errorCode != 216 && errorCode != 1110 {
                             self.errorMessage = errorDescription
@@ -113,6 +123,7 @@ final class RamblerDictationController {
             }
         } catch {
             errorMessage = error.localizedDescription
+            statusMessage = nil
             stopRecording()
         }
     }

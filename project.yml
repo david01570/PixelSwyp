@@ -68,6 +68,8 @@ targets:
         AppGroupIdentifier: $(APP_GROUP_ID)
         # Keychain partagé (clé API) : même valeur que l'entitlement keychain-access-groups.
         KeychainAccessGroup: $(AppIdentifierPrefix)$(KEYCHAIN_GROUP_ID)
+        LSApplicationQueriesSchemes:
+          - pixelswyp
         CADisableMinimumFrameDurationOnPhone: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service

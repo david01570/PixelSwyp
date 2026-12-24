@@ -92,7 +92,7 @@ struct RamblerTests {
         #expect(diff.insert == " le monde")
         // Réécriture Rambler du début de phrase : seul le suffixe changé est remplacé.
         diff = DictationInsertion.replacement(current: "On se voit mardi", next: "On se voit mercredi.")
-        #expect(diff.deleteCount == 5)
+        #expect(diff.deleteCount == 4)   // « ardi » de mardi, le « m » commun est conservé
         #expect(diff.insert == "ercredi.")
         // Annulation : tout le segment est retiré.
         diff = DictationInsertion.replacement(current: " Bonjour", next: "")

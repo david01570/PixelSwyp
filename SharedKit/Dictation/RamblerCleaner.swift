@@ -131,7 +131,7 @@ public enum FrenchTypoFixer {
         var text = input.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
 
         // Espaces multiples (préserve les sauts de ligne).
-        text = replace(text, pattern: #"[ \t\u{00A0}\u{202F}]{2,}"#, with: " ")
+        text = replace(text, pattern: #"[ \t\u00A0\u202F]{2,}"#, with: " ")
         // Supprimer les espaces en début/fin de ligne.
         text = replace(text, pattern: #"(?m)^[ \t]+|[ \t]+$"#, with: "")
         // Pas d'espace avant , . … ) ]
@@ -139,8 +139,8 @@ public enum FrenchTypoFixer {
         // Pas d'espace juste après ( [
         text = replace(text, pattern: #"([\(\[])[ \t]+"#, with: "$1")
         // Espace fine insécable avant ? ! ; et insécable avant : (typographie française).
-        text = replace(text, pattern: #"[ \t\u{00A0}\u{202F}]*([;!?])"#, with: "\u{202F}$1")
-        text = replace(text, pattern: #"[ \t\u{00A0}\u{202F}]*(:)"#, with: "\u{00A0}$1")
+        text = replace(text, pattern: #"[ \t\u00A0\u202F]*([;!?])"#, with: "\u{202F}$1")
+        text = replace(text, pattern: #"[ \t\u00A0\u202F]*(:)"#, with: "\u{00A0}$1")
         // Pas de doublon sur les virgules/points accidentels (hors points de suspension).
         text = replace(text, pattern: #",{2,}"#, with: ",")
         text = replace(text, pattern: #"(?<![\.])\.\.(?![\.])"#, with: ".")
@@ -157,7 +157,7 @@ public enum FrenchTypoFixer {
         // Majuscule après début de texte, point, point d'interrogation, d'exclamation ou saut de ligne.
         text = capitalizeSentences(text)
         // Nettoyage des espaces devant les sauts de ligne ou virgules orphelines en début.
-        text = replace(text, pattern: #"^[,;:\.\s\u{00A0}\u{202F}]+"#, with: "")
+        text = replace(text, pattern: #"^[,;:\.\s\u00A0\u202F]+"#, with: "")
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if ensureFinalPeriod, let last = text.last, !".!?…\n»".contains(last) {

@@ -765,6 +765,7 @@ extension KeyboardTests {
 
     @Test func protectedInputAndLanguage() {
         let k = KeyboardFixture()
+        k.state.settings.languages = [.french, .english]
         k.suggestions.prepare()
         let doc = k.host.document
         doc.autocorrectionType = .default
@@ -1069,6 +1070,7 @@ extension KeyboardTests {
         let normal = state.keyboardHeight
         state.settings.aiPosition = .hidden
         state.settings.toolsPosition = .hidden
+        state.settings.showsDictationButton = false
         #expect(state.showsHeader && state.keyboardHeight == normal)
         state.settings.predictionsEnabled = false
         #expect(!state.showsHeader && state.keyboardHeight < normal)

@@ -80,13 +80,24 @@ final class KeyboardActionHandler {
     /// Corrige localement un mot français sans homographe non accentué (« tres » → « très »).
     private func applyAutoFrenchAccent(in proxy: UITextDocumentProxy) {
         guard state.settings.autoFrenchAccents, state.language == .french,
-              state.panel == .keys, let before = proxy.documentContextBeforeInput, !before.isEmpty else { return }
+              state.panel == .keys,
+              proxy.isSecureTextEntry != true,
+              proxy.autocorrectionType != .no,
+              proxy.keyboardType != .emailAddress,
+              proxy.keyboardType != .URL,
+              let before = proxy.documentContextBeforeInput, !before.isEmpty else { return }
+        if let after = proxy.documentContextAfterInput, let first = after.first, !first.isWhitespace {
+            return
+        }
         let chars = Array(before)
         var start = chars.count
         while start > 0, chars[start - 1].isLetter || chars[start - 1] == "-" { start -= 1 }
         guard start < chars.count else { return }
-        // Ignore un mot précédé de @, / ou . (email / URL).
-        if start > 0, "@/.".contains(chars[start - 1]) { return }
+        // Ignore les mots collés à @, /, ., _, ou un chiffre (email, URL, code, identifiant).
+        if start > 0 {
+            let prev = chars[start - 1]
+            if "@/._:".contains(prev) || prev.isNumber { return }
+        }
         let word = String(chars[start...])
         guard let accented = FrenchTypoFixer.autoAccent(word: word), accented != word else { return }
         for _ in 0..<word.count { proxy.deleteBackward() }

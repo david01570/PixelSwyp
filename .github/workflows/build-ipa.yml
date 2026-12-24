@@ -11,9 +11,9 @@ on:
         required: false
         default: "com.pixelswyp.keyboard"
       runner:
-        description: "Runner macOS (macos-26-intel dispo tout de suite, macos-26 ou xcode-27)"
+        description: "Runner macOS (xcode-27 rapide, macos-26 ou macos-26-intel)"
         required: false
-        default: "macos-26-intel"
+        default: "xcode-27"
 
 permissions:
   contents: write
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build-ipa:
-    runs-on: ${{ github.event.inputs.runner || 'macos-26-intel' }}
+    runs-on: ${{ github.event.inputs.runner || 'xcode-27' }}
     timeout-minutes: 45
     env:
       SWYP_BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'com.pixelswyp.keyboard' }}

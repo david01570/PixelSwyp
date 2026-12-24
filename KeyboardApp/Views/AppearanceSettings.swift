@@ -135,8 +135,11 @@ struct AppearanceSettings: View {
                         if let data = try? await item.loadTransferable(type: Data.self),
                            let image = UIImage(data: data),
                            BackgroundImageStore.save(image) {
-                            bgPreviewImage = BackgroundImageStore.load()
-                            settings.useCustomBackgroundImage = true
+                            let loaded = BackgroundImageStore.load()
+                            await MainActor.run {
+                                bgPreviewImage = loaded
+                                settings.useCustomBackgroundImage = true
+                            }
                         }
                     }
                 }

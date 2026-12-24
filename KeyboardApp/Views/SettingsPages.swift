@@ -121,6 +121,8 @@ struct TypingSettingsView: View {
                 Toggle("Glisser gauche sur ⌫ (effacer mot)", isOn: $settings.backspaceSwipeDelete)
                 Toggle("Indices chiffres sur AZERTY", isOn: $settings.numberHintsEnabled)
                 Toggle("Bouton Micro Rambler", isOn: $settings.showsDictationButton)
+                Toggle("Insertion auto au retour", isOn: $settings.autoInsertDictation)
+                Toggle("Dictée directe dans le clavier", isOn: $settings.liveInlineDictation)
                 Toggle("Aperçu des touches", isOn: $settings.keyPreviewEnabled)
             } header: {
                 Text("Saisie")

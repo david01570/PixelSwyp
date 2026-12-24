@@ -11,6 +11,7 @@ final class KeyboardViewController: UIInputViewController {
     private lazy var clipboard = ClipboardController(state: state)
     private lazy var snippets = SnippetController(state: state)
     private lazy var ai = AIController(state: state)
+    private lazy var liveDictation = LiveDictationController(state: state)
     private lazy var gif = GIFController(state: state)
     private lazy var code = CodeController(state: state)
     private lazy var actions = KeyboardActionHandler(state: state, suggestions: suggestions, emoji: emoji,
@@ -52,6 +53,11 @@ final class KeyboardViewController: UIInputViewController {
         snippets.onTextChanged = { [weak self] in self?.actions.refreshFromDocument() }
         ai.controller = self
         ai.onTextChanged = { [weak self] in self?.actions.refreshFromDocument() }
+        liveDictation.onInsert = { [weak self] text in
+            guard let self else { return }
+            self.feedback.keyDown(.space)
+            self.ai.insertDictation(text)
+        }
         // GIF copié : retour aux lettres pour le coller tout de suite.
         gif.onCopied = { [weak self] in self?.actions.showPanel(.keys) }
         code.controller = self
@@ -61,6 +67,7 @@ final class KeyboardViewController: UIInputViewController {
 
         let root = KeyboardRootView(state: state, coordinator: touchCoordinator, actions: actions, emoji: emoji,
                                     clipboard: clipboard, snippets: snippets, ai: ai, gif: gif, code: code,
+                                    liveDictation: liveDictation,
                                     feedback: feedback) { [weak self] suggestion in
             self?.feedback.keyDown(.space)
             self?.actions.selectSuggestion(suggestion)
@@ -108,6 +115,19 @@ final class KeyboardViewController: UIInputViewController {
         suggestions.loadSupplementaryLexicon()
         suggestions.warmUpSpellChecker()
         clipboard.startMonitoring()
+        liveDictation.refreshSnapshot()
+        // Insertion automatique directe dans le champ au retour depuis l'app de dictée.
+        if hasFullAccess,
+           state.settings.autoInsertDictation,
+           textDocumentProxy.isSecureTextEntry != true,
+           let dictation = state.pendingDictation {
+            state.pendingDictation = nil
+            PendingDictationStore().clear()
+            let text = dictation.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty {
+                ai.insertDictation(text)
+            }
+        }
     }
 
     override func didReceiveMemoryWarning() {
@@ -123,6 +143,7 @@ final class KeyboardViewController: UIInputViewController {
         touchCoordinator.reset()
         feedback.stopTrackpadEngine()
         clipboard.stopMonitoring()
+        liveDictation.stopPolling()
         // Clavier caché : une demande en cours est abandonnée (rien n'est inséré).
         actions.endSession()
     }

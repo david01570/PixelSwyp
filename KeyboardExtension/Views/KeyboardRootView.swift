@@ -12,6 +12,7 @@ struct KeyboardRootView: View {
     let ai: AIController
     let gif: GIFController
     var code: CodeController? = nil
+    var liveDictation: LiveDictationController? = nil
     let feedback: KeyFeedback
     let onSuggestion: (Suggestion) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,7 +37,7 @@ struct KeyboardRootView: View {
             } else if state.showsHeader {
                 TopBarView(state: state, emoji: emoji, clipboard: clipboard, snippets: snippets, ai: ai, gif: gif, actions: actions,
                            feedback: feedback,
-                           theme: theme, onSelect: onSuggestion)
+                           theme: theme, liveDictation: liveDictation, onSelect: onSuggestion)
                     .frame(height: metrics.topBarHeight)
             } else {
                 Color.clear.frame(height: metrics.topBarHeight)

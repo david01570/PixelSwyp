@@ -116,6 +116,8 @@ targets:
           - CFBundleURLName: $(APP_BUNDLE_ID)
             CFBundleURLSchemes:
               - pixelswyp
+        UIBackgroundModes:
+          - audio
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

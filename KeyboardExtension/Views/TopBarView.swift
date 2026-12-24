@@ -14,6 +14,7 @@ struct TopBarView: View {
     let actions: KeyboardActionHandler
     let feedback: KeyFeedback
     let theme: KeyboardTheme
+    var liveDictation: LiveDictationController? = nil
     let onSelect: (Suggestion) -> Void
 
     private var sideMargin: CGFloat {
@@ -22,7 +23,9 @@ struct TopBarView: View {
 
     var body: some View {
         Group {
-            if let line = clipboard.prompt {
+            if let liveDictation, liveDictation.isInlineActive {
+                InlineDictationBar(dictation: liveDictation, feedback: feedback, theme: theme)
+            } else if let line = clipboard.prompt {
                 let search = clipboard.filingID == nil
                 promptBar(line, symbol: search ? "magnifyingglass" : "folder",
                           placeholder: search ? tr("Rechercher dans les copies") : tr("Nom du dossier"),
@@ -105,17 +108,45 @@ struct TopBarView: View {
 
     // MARK: Dictée Rambler
 
+    @ViewBuilder
     private var micButton: some View {
-        Link(destination: DictationLauncher.url) {
-            Image(systemName: "mic.fill")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(theme.secondaryText)
-                .frame(width: 40, height: 44)
-                .background(Color.black.opacity(0.002))
-                .contentShape(Rectangle())
+        if let liveDictation, liveDictation.isHostReady {
+            Button {
+                feedback.selectionChanged()
+                liveDictation.startInline()
+            } label: {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(theme.primaryKey)
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 7, height: 7)
+                        .offset(x: -7, y: 9)
+                }
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button("Couper le micro continu", role: .destructive) {
+                    liveDictation.shutdownBackgroundMic()
+                }
+            }
+            .accessibilityIdentifier("pixelswyp.mic")
+            .accessibilityLabel("Dictée directe dans le champ")
+        } else {
+            Link(destination: DictationLauncher.url) {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(theme.secondaryText)
+                    .frame(width: 40, height: 44)
+                    .background(Color.black.opacity(0.002))
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("pixelswyp.mic")
+            .accessibilityLabel("Dictée vocale Rambler")
         }
-        .accessibilityIdentifier("pixelswyp.mic")
-        .accessibilityLabel("Dictée vocale Rambler")
     }
 
     private func pendingDictationChip(_ dictation: PendingDictation) -> some View {

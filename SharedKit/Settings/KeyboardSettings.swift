@@ -22,6 +22,8 @@ public struct KeyboardSettings: Sendable, Equatable {
     public var backspaceSwipeDelete = true
     public var showsDictationButton = true
     public var dictationMode: DictationMode = .rambler
+    public var autoInsertDictation = true
+    public var liveInlineDictation = true
     public var aiRamblerPolish = false
     public var hand: HandPosition = .center
     public var heightPercent = 100
@@ -112,6 +114,8 @@ public struct SettingsStore {
         static let backspaceSwipeDelete = "settings.backspaceSwipeDelete"
         static let showsDictationButton = "settings.showsDictationButton"
         static let dictationMode = "settings.dictationMode"
+        static let autoInsertDictation = "settings.autoInsertDictation"
+        static let liveInlineDictation = "settings.liveInlineDictation"
         static let aiRamblerPolish = "settings.aiRamblerPolish"
         static let hand = "settings.hand"
         static let height = "settings.heightPercent"
@@ -170,6 +174,8 @@ public struct SettingsStore {
         settings.backspaceSwipeDelete = bool(Key.backspaceSwipeDelete, default: settings.backspaceSwipeDelete)
         settings.showsDictationButton = bool(Key.showsDictationButton, default: settings.showsDictationButton)
         settings.dictationMode = DictationMode(rawValue: defaults.string(forKey: Key.dictationMode) ?? "") ?? .rambler
+        settings.autoInsertDictation = bool(Key.autoInsertDictation, default: settings.autoInsertDictation)
+        settings.liveInlineDictation = bool(Key.liveInlineDictation, default: settings.liveInlineDictation)
         settings.aiRamblerPolish = bool(Key.aiRamblerPolish, default: settings.aiRamblerPolish)
         settings.barEnabled = bool(Key.barEnabled, default: true)
         settings.toolsPosition = BarPosition(rawValue: defaults.string(forKey: Key.toolsPosition) ?? "") ?? .left
@@ -229,6 +235,8 @@ public struct SettingsStore {
         defaults.set(settings.backspaceSwipeDelete, forKey: Key.backspaceSwipeDelete)
         defaults.set(settings.showsDictationButton, forKey: Key.showsDictationButton)
         defaults.set(settings.dictationMode.rawValue, forKey: Key.dictationMode)
+        defaults.set(settings.autoInsertDictation, forKey: Key.autoInsertDictation)
+        defaults.set(settings.liveInlineDictation, forKey: Key.liveInlineDictation)
         defaults.set(settings.aiRamblerPolish, forKey: Key.aiRamblerPolish)
         defaults.set(settings.barEnabled, forKey: Key.barEnabled)
         defaults.set(settings.toolsPosition.rawValue, forKey: Key.toolsPosition)

@@ -1,392 +1,165 @@
 import SwiftUI
-import Speech
-import AVFoundation
 import UIKit
 import SharedKit
 
-/// Pont Objective-C strictement `nonisolated` pour Speech & AVAudioEngine.
-/// Indispensable en Swift 6 : toute closure créée dans une classe `@MainActor`
-/// hérite de l'isolation MainActor et déclenche `dispatch_assert_queue_fail`
-/// (crash instantané SIGTRAP) dès qu'iOS l'appelle sur une file audio ou TCC.
-private enum SpeechBridge {
-    static func requestSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
-        await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { status in
-                continuation.resume(returning: status)
-            }
-        }
-    }
-
-    static func hasValidInputFormat(on engine: AVAudioEngine) -> Bool {
-        let inputNode = engine.inputNode
-        let outputFormat = inputNode.outputFormat(forBus: 0)
-        let inputFormat = inputNode.inputFormat(forBus: 0)
-        return (outputFormat.sampleRate > 0 && outputFormat.channelCount > 0)
-            || (inputFormat.sampleRate > 0 && inputFormat.channelCount > 0)
-    }
-
-    static func installAudioTap(
-        on engine: AVAudioEngine,
-        request: SFSpeechAudioBufferRecognitionRequest
-    ) -> Bool {
-        let inputNode = engine.inputNode
-        let outputFormat = inputNode.outputFormat(forBus: 0)
-        let inputFormat = inputNode.inputFormat(forBus: 0)
-        let format: AVAudioFormat
-        if outputFormat.sampleRate > 0 && outputFormat.channelCount > 0 {
-            format = outputFormat
-        } else if inputFormat.sampleRate > 0 && inputFormat.channelCount > 0 {
-            format = inputFormat
-        } else {
-            return false
-        }
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            request.append(buffer)
-        }
-        return true
-    }
-
-    static func startRecognitionTask(
-        recognizer: SFSpeechRecognizer,
-        request: SFSpeechAudioBufferRecognitionRequest,
-        onEvent: @escaping @Sendable (_ transcript: String?, _ isFinal: Bool, _ errorCode: Int?, _ errorDescription: String?) -> Void
-    ) -> SFSpeechRecognitionTask {
-        recognizer.recognitionTask(with: request) { result, error in
-            let transcript = result?.bestTranscription.formattedString
-            let isFinal = result?.isFinal ?? false
-            let nsError = error as NSError?
-            onEvent(transcript, isFinal, nsError?.code, error?.localizedDescription)
-        }
-    }
-}
-
-/// Contrôleur de dictée vocale intelligente « Rambler » (façon Pixel 11 / PixelBoard, en français).
-/// Utilise SFSpeechRecognizer (on-device si disponible, avec bascule auto en ligne) puis `RamblerCleaner`
-/// et optionnellement une passe d'amélioration IA (Apple Intelligence / Claude / OpenAI / DeepSeek).
-@MainActor
-@Observable
-final class RamblerDictationController {
-    var mode: DictationMode
-    var useAI: Bool
-    var rawTranscript = ""
-    var cleanedTranscript = ""
-    var isRecording = false
-    var isPolishing = false
-    var statusMessage: String?
-    var errorMessage: String?
-    var savedForKeyboard = false
-
-    @ObservationIgnored private var audioEngine: AVAudioEngine?
-    @ObservationIgnored private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    @ObservationIgnored private var recognitionTask: SFSpeechRecognitionTask?
-    @ObservationIgnored private var recognizer: SFSpeechRecognizer?
-    @ObservationIgnored private var currentSessionID: UUID?
-
-    init(settings: KeyboardSettings) {
-        self.mode = settings.dictationMode
-        self.useAI = settings.aiRamblerPolish
-    }
-
-    func recomputeCleaned() {
-        cleanedTranscript = RamblerCleaner.clean(rawTranscript, mode: mode)
-    }
-
-    func toggleRecording() {
-        if isRecording {
-            stopRecording()
-        } else {
-            Task { await startRecording() }
-        }
-    }
-
-    func startRecording(allowOnDevice: Bool = true) async {
-        errorMessage = nil
-        statusMessage = tr("Préparation du micro…")
-        savedForKeyboard = false
-
-        // 1. Permission micro (API async native iOS 17+, hors MainActor trap).
-        let micGranted = await AVAudioApplication.requestRecordPermission()
-        guard micGranted else {
-            errorMessage = tr("Autorisation micro refusée. Active-la dans Réglages › PixelSwyp.")
-            statusMessage = nil
-            return
-        }
-
-        // 2. Permission reconnaissance vocale (via pont `nonisolated`).
-        let speechStatus = await SpeechBridge.requestSpeechAuthorization()
-        guard speechStatus == .authorized else {
-            errorMessage = tr("Autorisation de reconnaissance vocale refusée. Active-la dans Réglages › PixelSwyp.")
-            statusMessage = nil
-            return
-        }
-
-        // 3. Initialisation paresseuse (évite tout crash avant permissions).
-        let speechRecognizer = recognizer ?? SFSpeechRecognizer(locale: Locale(identifier: "fr-FR"))
-        recognizer = speechRecognizer
-        guard let speechRecognizer, speechRecognizer.isAvailable else {
-            errorMessage = tr("La dictée vocale française est momentanément indisponible.")
-            statusMessage = nil
-            return
-        }
-
-        stopRecording(resetTranscript: false)
-        rawTranscript = ""
-        cleanedTranscript = ""
-
-        let sessionID = UUID()
-        currentSessionID = sessionID
-
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
-
-            // Laisse un court délai au matériel audio après activation à froid.
-            let engine = AVAudioEngine()
-            audioEngine = engine
-            if !SpeechBridge.hasValidInputFormat(on: engine) {
-                try? await Task.sleep(for: .milliseconds(150))
-                guard currentSessionID == sessionID else { return }
-            }
-
-            let request = SFSpeechAudioBufferRecognitionRequest()
-            request.shouldReportPartialResults = true
-            let useOnDevice = speechRecognizer.supportsOnDeviceRecognition && allowOnDevice
-            if useOnDevice {
-                request.requiresOnDeviceRecognition = true
-                statusMessage = tr("Écoute sur l’iPhone (hors ligne)…")
-            } else {
-                statusMessage = tr("Écoute en cours…")
-            }
-            recognitionRequest = request
-
-            // Installe réellement le tap sur la requête active.
-            guard SpeechBridge.installAudioTap(on: engine, request: request) else {
-                errorMessage = tr("Entrée audio indisponible. Vérifie qu’aucune autre app n’utilise le micro.")
-                statusMessage = nil
-                stopRecording(resetTranscript: false)
-                return
-            }
-
-            engine.prepare()
-            try engine.start()
-            isRecording = true
-
-            recognitionTask = SpeechBridge.startRecognitionTask(
-                recognizer: speechRecognizer,
-                request: request
-            ) { [weak self] transcript, isFinal, errorCode, errorDescription in
-                Task { @MainActor [weak self] in
-                    guard let self, self.currentSessionID == sessionID else { return }
-                    if let transcript {
-                        self.rawTranscript = transcript
-                        self.recomputeCleaned()
-                        if isFinal {
-                            self.stopRecording(resetTranscript: false)
-                        }
-                    }
-                    if let errorDescription, self.isRecording {
-                        // Si le modèle hors ligne français n'est pas encore téléchargé, bascule auto en ligne.
-                        if useOnDevice && self.rawTranscript.isEmpty && errorCode != 216 {
-                            self.stopRecording(resetTranscript: false)
-                            await self.startRecording(allowOnDevice: false)
-                            return
-                        }
-                        // Code 216/1110 = annulation normale ou silence court.
-                        if errorCode != 216 && errorCode != 1110 {
-                            self.errorMessage = errorDescription
-                        }
-                        self.stopRecording(resetTranscript: false)
-                    }
-                }
-            }
-        } catch {
-            errorMessage = error.localizedDescription
-            statusMessage = nil
-            stopRecording(resetTranscript: false)
-        }
-    }
-
-    func stopRecording(resetTranscript: Bool = false) {
-        currentSessionID = nil
-        if let engine = audioEngine {
-            if engine.isRunning {
-                engine.stop()
-            }
-            engine.inputNode.removeTap(onBus: 0)
-        }
-        audioEngine = nil
-        recognitionRequest?.endAudio()
-        recognitionRequest = nil
-        recognitionTask?.cancel()
-        recognitionTask = nil
-        isRecording = false
-        if statusMessage != nil && !savedForKeyboard {
-            statusMessage = nil
-        }
-        if resetTranscript {
-            rawTranscript = ""
-            cleanedTranscript = ""
-        } else {
-            recomputeCleaned()
-        }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    }
-
-    func polishWithAI(settings: KeyboardSettings) async {
-        let source = cleanedTranscript.isEmpty ? rawTranscript : cleanedTranscript
-        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let provider = settings.aiProvider
-        let model = settings.aiModel(for: provider)
-        let key = provider.requiresKey ? APIKeyStore(provider: provider).read() ?? "" : ""
-        guard !provider.requiresKey || !key.isEmpty else {
-            errorMessage = tr("Ajoute une clé \(provider.displayName) dans Actions IA pour le mode Rambler IA.")
-            return
-        }
-        isPolishing = true
-        errorMessage = nil
-        defer { isPolishing = false }
-        do {
-            let result = try await AIClient.stream(
-                provider: provider,
-                model: model,
-                action: .improve,
-                text: trimmed,
-                apiKey: key,
-                preferences: "Transforme cette dictée vocale française en texte naturel, clair et ponctué. Supprime toute hésitation."
-            ) { [weak self] partial in
-                self?.cleanedTranscript = partial
-            }
-            if !result.isEmpty {
-                cleanedTranscript = result
-            }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func saveForKeyboard() {
-        let finalText = (mode == .verbatim ? rawTranscript : cleanedTranscript).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !finalText.isEmpty else { return }
-        PendingDictationStore().save(PendingDictation(text: finalText, rawText: rawTranscript, mode: mode))
-        UIPasteboard.general.string = finalText
-        savedForKeyboard = true
-        statusMessage = tr("Prêt ! Reviens dans ton app puis touche la pastille en haut du clavier.")
-    }
-}
-
 /// Écran de dictée vocale Rambler (lancé depuis le bouton Micro du clavier ou depuis l'app).
+/// Pilote directement `BackgroundDictationService.shared` :
+/// - Auto-sauvegarde dès la fin de phrase → insertion automatique au retour dans Messages.
+/// - Maintient la session micro prête en arrière-plan (30 min max) → les dictées suivantes
+///   se font EN DIRECT depuis le clavier PixelSwyp sans quitter l'app !
 struct DictationView: View {
     @Binding var settings: KeyboardSettings
-    @State private var dictation: RamblerDictationController
+    @Bindable private var service = BackgroundDictationService.shared
     @State private var autoStart: Bool
+    @State private var isPolishing = false
+    @State private var polishedOverride: String?
+    @State private var localError: String?
+    @State private var localStatus: String?
+    @State private var activeMode: DictationMode
     @Environment(\.dismiss) private var dismiss
 
     init(settings: Binding<KeyboardSettings>, autoStart: Bool = false) {
         self._settings = settings
-        self._dictation = State(initialValue: RamblerDictationController(settings: settings.wrappedValue))
         self._autoStart = State(initialValue: autoStart)
+        self._activeMode = State(initialValue: settings.wrappedValue.dictationMode)
+    }
+
+    private var displayedText: String {
+        if let polishedOverride, !polishedOverride.isEmpty { return polishedOverride }
+        let preferred = activeMode == .verbatim ? service.rawText : service.cleanedText
+        return preferred.isEmpty ? service.rawText : preferred
+    }
+
+    private var isListening: Bool {
+        service.state == .listening || service.state == .processing
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
-                    Picker("Mode", selection: $dictation.mode) {
+                VStack(spacing: 18) {
+                    // Badge de statut du mode continu (dictée directe dans le clavier).
+                    if service.isSessionActive {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 9, height: 9)
+                            Text("Micro direct prêt · Reviens dans ton app pour dicter depuis le clavier")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+
+                    Picker("Mode", selection: $activeMode) {
                         ForEach(DictationMode.allCases) { mode in
                             Text(mode.shortTitle).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: dictation.mode) {
-                        settings.dictationMode = dictation.mode
-                        dictation.recomputeCleaned()
+                    .onChange(of: activeMode) {
+                        settings.dictationMode = activeMode
                     }
 
-                    Text(dictation.mode.summary)
+                    Text(activeMode.summary)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
 
                     // Bouton micro central façon Pixel 11 Material 3 Expressive.
                     Button {
-                        dictation.toggleRecording()
+                        localError = nil
+                        localStatus = nil
+                        if isListening {
+                            service.stopUtterance()
+                            localStatus = tr("Enregistré ! Reviens dans ton app, le texte s’insère tout seul.")
+                        } else {
+                            polishedOverride = nil
+                            Task {
+                                _ = await service.startSession(mode: activeMode, startListeningImmediately: true)
+                            }
+                        }
                     } label: {
                         ZStack {
                             Circle()
-                                .fill(dictation.isRecording ? Color.red.opacity(0.18) : settings.palette.color.opacity(0.16))
+                                .fill(isListening ? Color.red.opacity(0.18) : settings.palette.color.opacity(0.16))
                                 .frame(width: 132, height: 132)
-                                .scaleEffect(dictation.isRecording ? 1.12 : 1.0)
-                                .animation(dictation.isRecording ? .easeInOut(duration: 0.75).repeatForever(autoreverses: true) : .default,
-                                           value: dictation.isRecording)
+                                .scaleEffect(isListening ? 1.12 : 1.0)
+                                .animation(isListening ? .easeInOut(duration: 0.75).repeatForever(autoreverses: true) : .default,
+                                           value: isListening)
                             Circle()
-                                .fill(dictation.isRecording ? Color.red : settings.palette.color)
+                                .fill(isListening ? Color.red : settings.palette.color)
                                 .frame(width: 88, height: 88)
-                            Image(systemName: dictation.isRecording ? "stop.fill" : "mic.fill")
+                            Image(systemName: isListening ? "stop.fill" : "mic.fill")
                                 .font(.system(size: 32, weight: .semibold))
                                 .foregroundStyle(.white)
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(dictation.isRecording ? tr("Arrêter la dictée") : tr("Démarrer la dictée"))
+                    .accessibilityLabel(isListening ? tr("Arrêter la dictée") : tr("Démarrer la dictée"))
 
-                    if let status = dictation.statusMessage {
-                        Label(status, systemImage: dictation.savedForKeyboard ? "checkmark.circle.fill" : "waveform")
+                    if let status = statusText {
+                        Label(status, systemImage: displayedText.isEmpty ? "waveform" : "checkmark.circle.fill")
                             .font(.subheadline)
-                            .foregroundStyle(dictation.savedForKeyboard ? .green : .secondary)
+                            .foregroundStyle(displayedText.isEmpty ? .secondary : .green)
                             .multilineTextAlignment(.center)
                     }
 
-                    if let error = dictation.errorMessage {
+                    if let error = localError ?? service.errorMessage {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote)
                             .foregroundStyle(.red)
                             .multilineTextAlignment(.center)
                     }
 
-                    // Aperçu résultat nettoyé.
-                    if !dictation.cleanedTranscript.isEmpty || !dictation.rawTranscript.isEmpty {
+                    if !displayedText.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(dictation.mode == .rambler ? tr("Texte Rambler prêt") : tr("Transcription brute"))
+                            Text(activeMode == .rambler ? tr("Texte Rambler prêt") : tr("Transcription brute"))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                            Text(dictation.mode == .verbatim ? dictation.rawTranscript : dictation.cleanedTranscript)
+                            Text(displayedText)
                                 .font(.body)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(14)
                                 .background(Color(uiColor: .secondarySystemGroupedBackground),
                                             in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                            if dictation.mode == .rambler && dictation.rawTranscript != dictation.cleanedTranscript {
-                                Text("Brut : \(dictation.rawTranscript)")
+                            if activeMode == .rambler && !service.rawText.isEmpty && service.rawText != service.cleanedText {
+                                Text("Brut : \(service.rawText)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
                     }
 
-                    // Actions.
                     VStack(spacing: 10) {
                         Button {
-                            dictation.stopRecording()
-                            dictation.saveForKeyboard()
+                            if isListening { service.stopUtterance() }
+                            let finalText = displayedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !finalText.isEmpty {
+                                PendingDictationStore().save(PendingDictation(text: finalText, rawText: service.rawText, mode: activeMode))
+                                UIPasteboard.general.string = finalText
+                                localStatus = tr("Sauvegardé ! Touche ◀ en haut à gauche : le texte s’insère tout seul.")
+                            }
                         } label: {
-                            Label("Prêt à insérer dans le clavier", systemImage: "arrow.uturn.left.circle.fill")
+                            Label("Valider et revenir à l’app", systemImage: "arrow.uturn.left.circle.fill")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 50)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(settings.palette.color)
-                        .disabled(dictation.rawTranscript.isEmpty && dictation.cleanedTranscript.isEmpty)
+                        .disabled(displayedText.isEmpty)
 
-                        if dictation.mode == .rambler && !(dictation.cleanedTranscript.isEmpty && dictation.rawTranscript.isEmpty) {
+                        if activeMode == .rambler && !displayedText.isEmpty {
                             Button {
-                                Task { await dictation.polishWithAI(settings: settings) }
+                                Task { await polishWithAI() }
                             } label: {
-                                if dictation.isPolishing {
+                                if isPolishing {
                                     ProgressView()
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 44)
@@ -397,7 +170,19 @@ struct DictationView: View {
                                 }
                             }
                             .buttonStyle(.bordered)
-                            .disabled(dictation.isPolishing || dictation.isRecording)
+                            .disabled(isPolishing || isListening)
+                        }
+
+                        if service.isSessionActive {
+                            Button(role: .destructive) {
+                                service.stopSession()
+                                localStatus = tr("Micro continu désactivé.")
+                            } label: {
+                                Label("Couper le micro continu", systemImage: "mic.slash")
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 42)
+                            }
+                            .buttonStyle(.bordered)
                         }
                     }
                 }
@@ -409,7 +194,8 @@ struct DictationView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fermer") {
-                        dictation.stopRecording()
+                        // Ne coupe PAS la session continue si l'utilisateur ferme simplement la feuille.
+                        if isListening { service.stopUtterance() }
                         dismiss()
                     }
                 }
@@ -417,14 +203,53 @@ struct DictationView: View {
             .task {
                 if autoStart {
                     autoStart = false
-                    // Laisse la feuille modale finir sa transition avant les alertes de permissions.
                     try? await Task.sleep(for: .milliseconds(250))
-                    await dictation.startRecording()
+                    _ = await service.startSession(mode: activeMode, startListeningImmediately: true)
                 }
             }
-            .onDisappear {
-                dictation.stopRecording()
+        }
+    }
+
+    private var statusText: String? {
+        if let localStatus { return localStatus }
+        switch service.state {
+        case .listening: return tr("Écoute en direct…")
+        case .processing: return tr("Finalisation…")
+        case .standby: return displayedText.isEmpty ? tr("Prêt à écouter.") : tr("Texte sauvegardé ! Reviens dans ton app pour l’insertion auto.")
+        case .idle, .error: return nil
+        }
+    }
+
+    private func polishWithAI() async {
+        let trimmed = displayedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let provider = settings.aiProvider
+        let model = settings.aiModel(for: provider)
+        let key = provider.requiresKey ? APIKeyStore(provider: provider).read() ?? "" : ""
+        guard !provider.requiresKey || !key.isEmpty else {
+            localError = tr("Ajoute une clé \(provider.displayName) dans Actions IA pour le mode Rambler IA.")
+            return
+        }
+        isPolishing = true
+        localError = nil
+        defer { isPolishing = false }
+        do {
+            let result = try await AIClient.stream(
+                provider: provider,
+                model: model,
+                action: .improve,
+                text: trimmed,
+                apiKey: key,
+                preferences: "Transforme cette dictée vocale française en texte naturel, clair et ponctué. Supprime toute hésitation."
+            ) { _ in }
+            if !result.isEmpty {
+                polishedOverride = result
+                PendingDictationStore().save(PendingDictation(text: result, rawText: service.rawText, mode: activeMode))
+                UIPasteboard.general.string = result
+                localStatus = tr("Texte sublimé et prêt à être inséré automatiquement !")
             }
+        } catch {
+            localError = error.localizedDescription
         }
     }
 }

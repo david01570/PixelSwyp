@@ -272,6 +272,12 @@ final class AIController: KeyboardSearchField {
     /// pour la dictée progressive : voir `DictationInsertion`.
     func insertDictation(_ text: String) {
         guard let proxy else { return }
+        // Une dictée qui est une commande d'édition (« efface ça »…) corrige
+        // le brouillon au lieu d'être insérée telle quelle.
+        if let command = VoiceEditCommand.parse(text) {
+            applyVoiceEdit(command)
+            return
+        }
         let payload = DictationInsertion.payload(before: proxy.documentContextBeforeInput ?? "", dictated: text)
         guard !payload.isEmpty else { return }
         proxy.insertText(payload)
@@ -349,6 +355,19 @@ final class AIController: KeyboardSearchField {
         guard !broken, !segment.isEmpty, let proxy,
               (proxy.documentContextBeforeInput ?? "").hasSuffix(segment) else { return }
         for _ in 0..<segment.count { proxy.deleteBackward() }
+    }
+
+    /// Applique une commande d'édition vocale au texte avant le curseur
+    /// (« efface la dernière phrase », « remplace X par Y », « à la ligne »…)
+    /// et l'ajoute à la pile d'annulation. Sans effet si la commande ne peut
+    /// rien faire dans le champ actuel.
+    func applyVoiceEdit(_ command: VoiceEditCommand) {
+        guard let proxy,
+              let edit = command.edit(before: proxy.documentContextBeforeInput ?? "") else { return }
+        for _ in 0..<edit.deleteCount { proxy.deleteBackward() }
+        if !edit.insert.isEmpty { proxy.insertText(edit.insert) }
+        pushUndo(Undo(inserted: edit.insert, original: edit.removed, cursorBack: 0))
+        canUndoChanged()
     }
 
     /// Applique `payload` à la place du segment actuel, après avoir vérifié que le

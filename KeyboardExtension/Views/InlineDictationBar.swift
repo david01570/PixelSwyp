@@ -37,6 +37,21 @@ struct InlineDictationBar: View {
             .frame(maxWidth: .infinity, minHeight: 34)
             .background(Capsule().fill(theme.key))
 
+            // Bascule Rambler ⇄ Verbatim sans quitter le clavier (façon
+            // PixelBoard) ; pendant une dictée, vaut pour la phrase suivante.
+            Button {
+                dictation.toggleDictationMode()
+            } label: {
+                Text(dictation.displayedMode.shortTitle)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.primaryKey)
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .background(Capsule().fill(theme.key))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Mode de dictée : \(dictation.displayedMode.title). Toucher pour basculer")
+
             Button {
                 dictation.finishAndInsert()
             } label: {

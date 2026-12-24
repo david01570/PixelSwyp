@@ -31,6 +31,9 @@ final class LiveDictationController {
     @ObservationIgnored var onFinal: ((String) -> Void)?
     /// Annulation : retire le segment partiel du champ.
     @ObservationIgnored var onCancelled: (() -> Void)?
+    /// Commande d'édition vocale du brouillon (« efface ça », « remplace X par Y »…) :
+    /// le segment partiel est retiré, puis la commande corrige le texte existant.
+    @ObservationIgnored var onVoiceEdit: ((VoiceEditCommand) -> Void)?
     /// Arrêt demandé ou dictée terminée d'elle-même : retour haptique/sonore.
     @ObservationIgnored var onStopped: (() -> Void)?
     /// Appelé si le micro est touché alors que la session vient de mourir entre
@@ -54,6 +57,20 @@ final class LiveDictationController {
     var isHostReady: Bool {
         guard state.hasFullAccess, state.settings.liveInlineDictation else { return false }
         return snapshot.isHostAlive
+    }
+
+    /// Mode affiché dans la barre de dictée (bascule Rambler/Verbatim façon
+    /// PixelBoard, sans passer par les réglages de l'app).
+    private(set) var displayedMode: DictationMode = .rambler
+
+    /// Bascule Rambler ⇄ Verbatim et persiste le choix. Pendant une dictée en
+    /// cours, le nouveau mode s'applique à la phrase suivante : la phrase en
+    /// cours garde le nettoyage avec lequel elle a commencé.
+    func toggleDictationMode() {
+        let next: DictationMode = state.settings.dictationMode == .rambler ? .verbatim : .rambler
+        state.settings.dictationMode = next
+        displayedMode = next
+        SettingsStore().save(state.settings)
     }
 
     // MARK: Surveillance pendant que le clavier est visible
@@ -137,6 +154,7 @@ final class LiveDictationController {
         pendingInsertAfterStop = false
         sawListening = false
         lastPartialText = ""
+        displayedMode = state.settings.dictationMode
         isInlineActive = true
         onStarted?()
         store.sendCommand(.start, mode: state.settings.dictationMode)
@@ -206,23 +224,34 @@ final class LiveDictationController {
     }
 
     /// Écrit la transcription partielle dans le champ si elle a changé.
+    /// Une partielle qui peut encore devenir une commande d'édition vocale
+    /// (« efface… », « remplace… ») est retenue hors du champ : si la phrase
+    /// continue autrement, le texte complet est inséré d'un coup ensuite.
     private func emitPartial(_ latest: DictationBridgeSnapshot) {
-        let partial = DictationInsertion.partialText(display: latest.displayText,
+        var partial = DictationInsertion.partialText(display: latest.displayText,
                                                      raw: latest.rawText, mode: latest.mode)
+        if VoiceEditCommand.couldBeCommand(partial) { partial = "" }
         guard partial != lastPartialText else { return }
         lastPartialText = partial
         onPartial?(partial)
     }
 
     /// Validation unique du segment : marque le résultat comme traité avant de
-    /// valider et retire la PendingDictation correspondante.
+    /// valider et retire la PendingDictation correspondante. Si la dictée est
+    /// une commande d'édition vocale, le segment est retiré du champ puis la
+    /// commande corrige le texte existant, au lieu d'insérer la commande.
     private func commitFinal(_ text: String, resultID: UUID?) {
         if let resultID, resultID == lastHandledResultID || store.isHandled(resultID) { return }
         lastHandledResultID = resultID
         store.markHandled(resultID)
         PendingDictationStore().clear()
         state.pendingDictation = nil
-        onFinal?(text)
+        if let command = VoiceEditCommand.parse(text) {
+            onCancelled?()
+            onVoiceEdit?(command)
+        } else {
+            onFinal?(text)
+        }
     }
 
     private func startPolling() {

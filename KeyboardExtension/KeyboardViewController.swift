@@ -69,6 +69,10 @@ final class KeyboardViewController: UIInputViewController {
         liveDictation.onCancelled = { [weak self] in
             self?.ai.cancelDictationSegment()
         }
+        // Édition vocale du brouillon : « efface ça », « remplace X par Y »…
+        liveDictation.onVoiceEdit = { [weak self] command in
+            self?.ai.applyVoiceEdit(command)
+        }
         liveDictation.onStopped = { [weak self] in
             self?.feedback.dictationStopped()
         }

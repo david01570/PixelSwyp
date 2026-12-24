@@ -129,6 +129,11 @@ struct TopBarView: View {
             }
             .buttonStyle(.plain)
             .contextMenu {
+                Button(state.settings.dictationMode == .rambler
+                       ? "Passer en dictée Verbatim (exacte)"
+                       : "Passer en dictée Rambler (intelligente)") {
+                    liveDictation.toggleDictationMode()
+                }
                 Button("Couper le micro continu", role: .destructive) {
                     liveDictation.shutdownBackgroundMic()
                 }

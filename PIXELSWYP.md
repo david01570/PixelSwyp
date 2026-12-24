@@ -35,3 +35,5 @@ Fork enrichi de [MLaminekane/swyp](https://github.com/MLaminekane/swyp) (licence
 - **24/12/2026 — Édition vocale du brouillon + bascule Rambler/Verbatim** (idées inspirées de PixelBoard/Gboard, réimplémentées en Swift) : une dictée entière qui est une commande corrige le texte déjà dans le champ au lieu d'être insérée — « efface ça » / « efface la dernière phrase », « efface le dernier mot », « efface tout », « remplace X par Y » (dernière occurrence), « à la ligne », « nouveau paragraphe ». Chaque commande est annulable via la pile d'annulation. Bascule **Rambler ⇄ Verbatim** directement depuis le clavier : pastille du mode dans la barre de dictée, ou appui long sur le micro (pendant une dictée, vaut pour la phrase suivante).
 
 <!-- relance CI du 24/12/2026 : édition vocale du brouillon -->
+
+<!-- relance CI tests du 24/12/2026 : file runner xcode-27 -->

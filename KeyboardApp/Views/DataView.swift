@@ -127,6 +127,10 @@ struct DataView: View {
     /// Appelé quand les réglages ont changé (restauration, remise à zéro) : l'écran principal les relit.
     let onSettingsChanged: () -> Void
 
+    init(onSettingsChanged: @escaping () -> Void) {
+        self.onSettingsChanged = onSettingsChanged
+    }
+
     @State private var model = DataViewModel()
     @State private var exportDocument: BackupDocument?
     @State private var isExporting = false

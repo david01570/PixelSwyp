@@ -1,11 +1,43 @@
 import Foundation
 
 /// Accès au conteneur partagé entre l'app et le clavier.
-/// L'identifiant vient de la clé `AppGroupIdentifier` de l'Info.plist (rempli
-/// depuis Config/Base.xcconfig) : une seule source de vérité.
+/// Lit en priorité le vrai `com.apple.security.application-groups` embarqué dans
+/// `embedded.mobileprovision` (indispensable quand SideStore / AltStore / Sideloadly
+/// réécrit l'identifiant d'App Group à la signature sans modifier `Info.plist`).
+/// Sinon, retombe sur la clé `AppGroupIdentifier` de l'Info.plist.
 public enum AppGroup {
-    public static var identifier: String {
-        Bundle.main.object(forInfoDictionaryKey: "AppGroupIdentifier") as? String ?? "group.com.example.swyp"
+    public static let identifier: String = resolveIdentifier()
+
+    public static var isContainerAvailable: Bool {
+        containerURL != nil
+    }
+
+    private static func resolveIdentifier() -> String {
+        if let provisioned = provisioningAppGroup() {
+            return provisioned
+        }
+        return Bundle.main.object(forInfoDictionaryKey: "AppGroupIdentifier") as? String
+            ?? "group.com.example.swyp"
+    }
+
+    private static func provisioningAppGroup() -> String? {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let content = String(data: data, encoding: .isoLatin1),
+              let start = content.range(of: "<plist"),
+              let end = content.range(of: "</plist>") else {
+            return nil
+        }
+        let xml = String(content[start.lowerBound..<end.upperBound])
+        guard let xmlData = xml.data(using: .utf8),
+              let plist = try? PropertyListSerialization.propertyList(from: xmlData, format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+            return nil
+        }
+        // Préfère un groupe lié à PixelSwyp / Swyp s'il y en a plusieurs.
+        return groups.first(where: { $0.localizedCaseInsensitiveContains("pixelswyp") || $0.localizedCaseInsensitiveContains("swyp") })
+            ?? groups.first
     }
 
     /// Sans « Accès complet », le clavier ne peut pas lire ce conteneur :

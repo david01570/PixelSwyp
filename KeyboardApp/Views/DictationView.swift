@@ -3,10 +3,8 @@ import UIKit
 import SharedKit
 
 /// Écran de dictée vocale Rambler (lancé depuis le bouton Micro du clavier ou depuis l'app).
-/// Pilote directement `BackgroundDictationService.shared` :
-/// - Auto-sauvegarde dès la fin de phrase → insertion automatique au retour dans Messages.
-/// - Maintient la session micro prête en arrière-plan (30 min max) → les dictées suivantes
-///   se font EN DIRECT depuis le clavier PixelSwyp sans quitter l'app !
+/// Explique clairement la limite iOS (1 activation pour le micro continu, puis dictée directe
+/// dans le clavier sans jamais quitter Messages / WhatsApp / Mail).
 struct DictationView: View {
     @Binding var settings: KeyboardSettings
     @Bindable private var service = BackgroundDictationService.shared
@@ -37,23 +35,46 @@ struct DictationView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
-                    // Badge de statut du mode continu (dictée directe dans le clavier).
-                    if service.isSessionActive {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(Color.green)
-                                .frame(width: 9, height: 9)
-                            Text("Micro direct prêt · Reviens dans ton app pour dicter depuis le clavier")
-                                .font(.footnote.weight(.medium))
+                VStack(spacing: 16) {
+                    // Alerte claire si SideStore/AltStore/Sideloadly n'a pas activé l'App Group.
+                    if !AppGroup.isContainerAvailable {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text("Partage App Group non détecté sur ce profil. Active les App Groups lors de la signature (SideStore / AltStore) pour l’insertion automatique dans le clavier.")
+                                .font(.caption)
                                 .foregroundStyle(.primary)
                                 .multilineTextAlignment(.leading)
-                            Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
+
+                    // Carte d'état très claire sur le mode direct.
+                    HStack(alignment: .top, spacing: 10) {
+                        Circle()
+                            .fill(service.isSessionActive ? Color.green : Color.orange)
+                            .frame(width: 9, height: 9)
+                            .padding(.top, 4)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(service.isSessionActive
+                                 ? tr("Micro direct actif (point vert sur le clavier)")
+                                 : tr("Micro direct en veille"))
+                                .font(.subheadline.weight(.semibold))
+                            Text(service.isSessionActive
+                                 ? tr("Tu peux maintenant revenir dans Messages : toutes les prochaines dictées se feront directement dans le clavier sans quitter l’app.")
+                                 : tr("iOS interdit le micro directement dans un clavier tiers. Lance une fois le micro ici : ensuite tu dicteras directement dans le clavier."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(
+                        (service.isSessionActive ? Color.green : Color.orange).opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
 
                     Picker("Mode", selection: $activeMode) {
                         ForEach(DictationMode.allCases) { mode in
@@ -76,7 +97,7 @@ struct DictationView: View {
                         localStatus = nil
                         if isListening {
                             service.stopUtterance()
-                            localStatus = tr("Enregistré ! Reviens dans ton app, le texte s’insère tout seul.")
+                            localStatus = tr("Texte sauvegardé. Touche ◀ en haut à gauche : il s’insère tout seul.")
                         } else {
                             polishedOverride = nil
                             Task {
@@ -87,13 +108,13 @@ struct DictationView: View {
                         ZStack {
                             Circle()
                                 .fill(isListening ? Color.red.opacity(0.18) : settings.palette.color.opacity(0.16))
-                                .frame(width: 132, height: 132)
+                                .frame(width: 128, height: 128)
                                 .scaleEffect(isListening ? 1.12 : 1.0)
                                 .animation(isListening ? .easeInOut(duration: 0.75).repeatForever(autoreverses: true) : .default,
                                            value: isListening)
                             Circle()
                                 .fill(isListening ? Color.red : settings.palette.color)
-                                .frame(width: 88, height: 88)
+                                .frame(width: 86, height: 86)
                             Image(systemName: isListening ? "stop.fill" : "mic.fill")
                                 .font(.system(size: 32, weight: .semibold))
                                 .foregroundStyle(.white)
@@ -117,7 +138,7 @@ struct DictationView: View {
                     }
 
                     if !displayedText.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text(activeMode == .rambler ? tr("Texte Rambler prêt") : tr("Transcription brute"))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
@@ -143,10 +164,10 @@ struct DictationView: View {
                             if !finalText.isEmpty {
                                 PendingDictationStore().save(PendingDictation(text: finalText, rawText: service.rawText, mode: activeMode))
                                 UIPasteboard.general.string = finalText
-                                localStatus = tr("Sauvegardé ! Touche ◀ en haut à gauche : le texte s’insère tout seul.")
+                                localStatus = tr("Copié et prêt ! Retourne dans ton app (iOS ne permet pas d’y revenir seul).")
                             }
                         } label: {
-                            Label("Valider et revenir à l’app", systemImage: "arrow.uturn.left.circle.fill")
+                            Label("Copier pour le clavier", systemImage: "doc.on.doc.fill")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 50)
@@ -194,7 +215,6 @@ struct DictationView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fermer") {
-                        // Ne coupe PAS la session continue si l'utilisateur ferme simplement la feuille.
                         if isListening { service.stopUtterance() }
                         dismiss()
                     }
@@ -215,7 +235,7 @@ struct DictationView: View {
         switch service.state {
         case .listening: return tr("Écoute en direct…")
         case .processing: return tr("Finalisation…")
-        case .standby: return displayedText.isEmpty ? tr("Prêt à écouter.") : tr("Texte sauvegardé ! Reviens dans ton app pour l’insertion auto.")
+        case .standby: return displayedText.isEmpty ? tr("Micro continu actif · prêt à écouter.") : tr("Texte sauvegardé et copié.")
         case .idle, .error: return nil
         }
     }
@@ -246,7 +266,7 @@ struct DictationView: View {
                 polishedOverride = result
                 PendingDictationStore().save(PendingDictation(text: result, rawText: service.rawText, mode: activeMode))
                 UIPasteboard.general.string = result
-                localStatus = tr("Texte sublimé et prêt à être inséré automatiquement !")
+                localStatus = tr("Texte sublimé, copié et prêt !")
             }
         } catch {
             localError = error.localizedDescription

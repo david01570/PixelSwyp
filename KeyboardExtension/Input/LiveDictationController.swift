@@ -9,6 +9,12 @@ import SharedKit
 /// (surveillance légère). Sans cela, le heartbeat capturé à l'apparition expire au bout
 /// de 4,5 s, le point vert disparaît et le bouton micro retombe sur l'ouverture de
 /// l'app compagnon — exactement le « retour en arrière » à éviter.
+///
+/// Dictée progressive : pendant l'écoute, chaque transcription partielle est écrite
+/// dans le champ (segment remplacé proprement, voir `AIController`), comme le clavier
+/// Apple. À l'arrêt, le segment est validé avec le texte final ; à l'annulation, il
+/// est retiré du champ. Le marqueur anti-doublon existant reste la protection contre
+/// une réinsertion par l'insertion automatique au retour.
 @MainActor
 @Observable
 final class LiveDictationController {
@@ -17,7 +23,16 @@ final class LiveDictationController {
 
     private(set) var snapshot = DictationBridgeSnapshot()
     private(set) var isInlineActive = false
-    @ObservationIgnored var onInsert: ((String) -> Void)?
+    /// Démarrage effectif : retour haptique/sonore + ouverture du segment dans le champ.
+    @ObservationIgnored var onStarted: (() -> Void)?
+    /// Transcription partielle à écrire dans le champ (texte dicté jusqu'ici).
+    @ObservationIgnored var onPartial: ((String) -> Void)?
+    /// Texte final : valide le segment progressif (ou insertion finale en repli).
+    @ObservationIgnored var onFinal: ((String) -> Void)?
+    /// Annulation : retire le segment partiel du champ.
+    @ObservationIgnored var onCancelled: (() -> Void)?
+    /// Arrêt demandé ou dictée terminée d'elle-même : retour haptique/sonore.
+    @ObservationIgnored var onStopped: (() -> Void)?
     /// Appelé si le micro est touché alors que la session vient de mourir entre
     /// l'affichage du point vert et le toucher : rouvrir l'app plutôt que ne rien faire.
     @ObservationIgnored var onHostUnavailable: (() -> Void)?
@@ -25,6 +40,11 @@ final class LiveDictationController {
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var pendingInsertAfterStop = false
     @ObservationIgnored private var lastHandledResultID: UUID?
+    /// L'écoute a réellement commencé (distingue le standby initial d'une fin de phrase).
+    @ObservationIgnored private var sawListening = false
+    /// Dernier texte partiel envoyé dans le champ (évite les écritures redondantes ;
+    /// le polling à 180 ms borne de toute façon la fréquence d'écriture).
+    @ObservationIgnored private var lastPartialText = ""
 
     init(state: KeyboardState) {
         self.state = state
@@ -81,14 +101,27 @@ final class LiveDictationController {
 
         if pendingInsertAfterStop, latest.state == .standby || latest.state == .idle {
             pendingInsertAfterStop = false
-            let text = latest.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty, latest.resultID != lastHandledResultID, !store.isHandled(latest.resultID) {
-                insertOnce(text, resultID: latest.resultID)
-            }
+            let final = latest.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Si l'app a perdu le texte final, le dernier partiel déjà dans le champ fait foi.
+            commitFinal(final.isEmpty ? lastPartialText : final, resultID: latest.resultID)
             stopPolling()
-            isInlineActive = false
+            endInlineSession()
         } else if latest.state == .listening || latest.state == .processing {
-            isInlineActive = true
+            if isInlineActive {
+                if latest.state == .listening { sawListening = true }
+                emitPartial(latest)
+            } else {
+                isInlineActive = true
+            }
+        } else if isInlineActive, sawListening, latest.state == .standby || latest.state == .idle || latest.state == .error {
+            // La phrase s'est terminée d'elle-même (reconnaissance finale ou erreur) :
+            // on valide le segment déjà écrit dans le champ, sans attendre un toucher.
+            let final = latest.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+            commitFinal(final.isEmpty ? lastPartialText : final,
+                        resultID: latest.resultID ?? latest.sessionID)
+            onStopped?()
+            stopPolling()
+            endInlineSession()
         }
     }
 
@@ -102,7 +135,10 @@ final class LiveDictationController {
             return
         }
         pendingInsertAfterStop = false
+        sawListening = false
+        lastPartialText = ""
         isInlineActive = true
+        onStarted?()
         store.sendCommand(.start, mode: state.settings.dictationMode)
         startPolling()
     }
@@ -112,39 +148,47 @@ final class LiveDictationController {
         let immediateText = snapshot.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
         let sessionID = snapshot.sessionID
         pendingInsertAfterStop = true
+        onStopped?()
         store.sendCommand(.stop, mode: state.settings.dictationMode)
         startPolling()
 
-        // Filet de sécurité : si la finalisation tarde, insère le texte déjà transcrit.
-        // L'identifiant de session est marqué comme traité (persisté) : même si l'app
-        // finalise ensuite et réécrit la PendingDictation, rien ne sera réinséré.
+        // Filet de sécurité : si la finalisation tarde, valide le segment avec le
+        // texte déjà transcrit. L'identifiant de session est marqué comme traité
+        // (persisté) : même si l'app finalise ensuite et réécrit la
+        // PendingDictation, rien ne sera réinséré.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(900))
             guard let self, self.pendingInsertAfterStop else { return }
             self.pendingInsertAfterStop = false
             let latest = self.store.loadSnapshot()
             let fallback = latest.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
-            let toInsert = fallback.isEmpty ? immediateText : fallback
-            if !toInsert.isEmpty, !self.store.isHandled(sessionID) {
-                self.insertOnce(toInsert, resultID: sessionID ?? latest.resultID)
+            let toCommit = fallback.isEmpty ? (immediateText.isEmpty ? self.lastPartialText : immediateText) : fallback
+            if !self.store.isHandled(sessionID) {
+                self.commitFinal(toCommit, resultID: sessionID ?? latest.resultID)
             }
             self.stopPolling()
-            self.isInlineActive = false
+            self.endInlineSession()
         }
     }
 
     func cancelInline() {
+        guard isInlineActive else { return }
         pendingInsertAfterStop = false
+        onCancelled?()
+        onStopped?()
         store.sendCommand(.cancel, mode: state.settings.dictationMode)
         stopPolling()
-        isInlineActive = false
+        endInlineSession()
     }
 
     func shutdownBackgroundMic() {
-        pendingInsertAfterStop = false
+        if isInlineActive {
+            pendingInsertAfterStop = false
+            onCancelled?()
+        }
         store.sendCommand(.shutdown, mode: state.settings.dictationMode)
         stopPolling()
-        isInlineActive = false
+        endInlineSession()
         snapshot = DictationBridgeSnapshot()
     }
 
@@ -153,14 +197,32 @@ final class LiveDictationController {
         pollTask = nil
     }
 
-    /// Insertion unique : marque le résultat comme traité avant d'insérer et
-    /// retire la PendingDictation correspondante.
-    private func insertOnce(_ text: String, resultID: UUID?) {
+    // MARK: Détails
+
+    private func endInlineSession() {
+        isInlineActive = false
+        sawListening = false
+        lastPartialText = ""
+    }
+
+    /// Écrit la transcription partielle dans le champ si elle a changé.
+    private func emitPartial(_ latest: DictationBridgeSnapshot) {
+        let partial = DictationInsertion.partialText(display: latest.displayText,
+                                                     raw: latest.rawText, mode: latest.mode)
+        guard partial != lastPartialText else { return }
+        lastPartialText = partial
+        onPartial?(partial)
+    }
+
+    /// Validation unique du segment : marque le résultat comme traité avant de
+    /// valider et retire la PendingDictation correspondante.
+    private func commitFinal(_ text: String, resultID: UUID?) {
+        if let resultID, resultID == lastHandledResultID || store.isHandled(resultID) { return }
         lastHandledResultID = resultID
         store.markHandled(resultID)
         PendingDictationStore().clear()
         state.pendingDictation = nil
-        onInsert?(text)
+        onFinal?(text)
     }
 
     private func startPolling() {

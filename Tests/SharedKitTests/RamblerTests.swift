@@ -54,6 +54,62 @@ struct RamblerTests {
         #expect(store.load() == nil)
     }
 
+    // MARK: Raccordement de la dictée au texte déjà présent
+
+    @Test func dictationPayloadCapitalizesAtSentenceStart() {
+        #expect(DictationInsertion.payload(before: "", dictated: "bonjour tout le monde") == "Bonjour tout le monde")
+        #expect(DictationInsertion.payload(before: "Salut. ", dictated: "tu viens demain") == "Tu viens demain")
+        #expect(DictationInsertion.payload(before: "Salut.", dictated: "tu viens demain") == " Tu viens demain")
+        #expect(DictationInsertion.payload(before: "Première ligne\n", dictated: "deuxième") == "Deuxième")
+        #expect(DictationInsertion.payload(before: "Tu viens ? ", dictated: "oui demain") == "Oui demain")
+    }
+
+    @Test func dictationPayloadJoinsMidSentenceWithoutExtraSpace() {
+        #expect(DictationInsertion.payload(before: "je vais", dictated: "demain matin") == " demain matin")
+        #expect(DictationInsertion.payload(before: "je vais ", dictated: "demain matin") == "demain matin")
+        #expect(DictationInsertion.payload(before: "l'", dictated: "avion décolle") == "avion décolle")
+        #expect(DictationInsertion.payload(before: "il a dit «\u{00A0}", dictated: "bonjour") == "bonjour")
+        #expect(DictationInsertion.payload(before: "bonjour", dictated: ", ça va") == ", ça va")
+        #expect(DictationInsertion.payload(before: "bonjour", dictated: "   ") == "")
+    }
+
+    @Test func dictationPayloadFrenchPunctuationSpacingIsIdempotent() {
+        let once = DictationInsertion.payload(before: "", dictated: "tu viens ? oui ! note: demain ; merci")
+        #expect(once.contains("viens\u{202F}?"))
+        #expect(once.contains("oui\u{202F}!"))
+        #expect(once.contains("note\u{00A0}:"))
+        #expect(once.contains("demain\u{202F};"))
+        // Déjà corrigé par RamblerCleaner : aucun second espace ne s'ajoute.
+        let cleaned = RamblerCleaner.clean("tu viens point d'interrogation", mode: .rambler)
+        #expect(DictationInsertion.payload(before: "", dictated: cleaned) == cleaned)
+        // Une heure ne doit pas être déformée.
+        #expect(DictationInsertion.payload(before: "rendez-vous à", dictated: "12:30 précises") == " 12:30 précises")
+    }
+
+    @Test func dictationSegmentReplacementKeepsCommonPrefix() {
+        var diff = DictationInsertion.replacement(current: "Bonjour tout", next: "Bonjour tout le monde")
+        #expect(diff.deleteCount == 0)
+        #expect(diff.insert == " le monde")
+        // Réécriture Rambler du début de phrase : seul le suffixe changé est remplacé.
+        diff = DictationInsertion.replacement(current: "On se voit mardi", next: "On se voit mercredi.")
+        #expect(diff.deleteCount == 5)
+        #expect(diff.insert == "ercredi.")
+        // Annulation : tout le segment est retiré.
+        diff = DictationInsertion.replacement(current: " Bonjour", next: "")
+        #expect(diff.deleteCount == 8)
+        #expect(diff.insert == "")
+        diff = DictationInsertion.replacement(current: "", next: "Salut")
+        #expect(diff.deleteCount == 0)
+        #expect(diff.insert == "Salut")
+    }
+
+    @Test func dictationPartialTextDropsArtificialFinalPeriod() {
+        #expect(DictationInsertion.partialText(display: "Bonjour tout le monde.", raw: "bonjour tout le monde", mode: .rambler) == "Bonjour tout le monde")
+        #expect(DictationInsertion.partialText(display: "Bonjour.", raw: "bonjour point", mode: .rambler) == "Bonjour")
+        #expect(DictationInsertion.partialText(display: "etc.", raw: "etc.", mode: .rambler) == "etc.")
+        #expect(DictationInsertion.partialText(display: "bonjour.", raw: "bonjour", mode: .verbatim) == "bonjour.")
+    }
+
     @Test func dictationBridgeContinuousMicAndHandledResult() throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))

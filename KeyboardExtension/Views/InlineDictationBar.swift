@@ -5,13 +5,12 @@ import SharedKit
 /// Affichée dans `TopBarView` dès qu'une dictée inline démarre via `BackgroundDictationService`.
 struct InlineDictationBar: View {
     let dictation: LiveDictationController
-    let feedback: KeyFeedback
     let theme: KeyboardTheme
 
     var body: some View {
         HStack(spacing: 6) {
             Button {
-                feedback.selectionChanged()
+                // Retour haptique/sonore géré par le contrôleur (arrêt de dictée).
                 dictation.cancelInline()
             } label: {
                 Image(systemName: "xmark")
@@ -39,7 +38,6 @@ struct InlineDictationBar: View {
             .background(Capsule().fill(theme.key))
 
             Button {
-                feedback.keyDown(.space)
                 dictation.finishAndInsert()
             } label: {
                 Image(systemName: "arrow.up.circle.fill")
@@ -49,7 +47,7 @@ struct InlineDictationBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Arrêter et insérer dans le champ")
+            .accessibilityLabel("Arrêter la dictée")
         }
         .padding(.horizontal, 6)
     }

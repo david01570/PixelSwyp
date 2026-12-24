@@ -53,10 +53,24 @@ final class KeyboardViewController: UIInputViewController {
         snippets.onTextChanged = { [weak self] in self?.actions.refreshFromDocument() }
         ai.controller = self
         ai.onTextChanged = { [weak self] in self?.actions.refreshFromDocument() }
-        liveDictation.onInsert = { [weak self] text in
+        // Dictée progressive : le texte s'écrit dans le champ pendant qu'on parle,
+        // avec retour haptique/sonore au démarrage et à l'arrêt.
+        liveDictation.onStarted = { [weak self] in
             guard let self else { return }
-            self.feedback.keyDown(.space)
-            self.ai.insertDictation(text)
+            self.feedback.dictationStarted()
+            self.ai.beginDictationSegment()
+        }
+        liveDictation.onPartial = { [weak self] text in
+            self?.ai.updateDictationSegment(text)
+        }
+        liveDictation.onFinal = { [weak self] text in
+            self?.ai.endDictationSegment(finalText: text)
+        }
+        liveDictation.onCancelled = { [weak self] in
+            self?.ai.cancelDictationSegment()
+        }
+        liveDictation.onStopped = { [weak self] in
+            self?.feedback.dictationStopped()
         }
         // Session micro morte entre l'affichage du point vert et le toucher :
         // rouvrir l'app compagnon une fois plutôt que ne rien faire.

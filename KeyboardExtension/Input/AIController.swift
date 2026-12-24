@@ -268,14 +268,102 @@ final class AIController: KeyboardSearchField {
     }
 
     /// Insère une dictée Rambler depuis l'app compagnon et l'ajoute à la pile d'annulation.
+    /// Le raccordement (espace, majuscule, ponctuation française) est le même que
+    /// pour la dictée progressive : voir `DictationInsertion`.
     func insertDictation(_ text: String) {
         guard let proxy else { return }
-        let before = proxy.documentContextBeforeInput ?? ""
-        let needsLeadingSpace = !before.isEmpty && !before.hasSuffix(" ") && !before.hasSuffix("\n") && !before.hasSuffix("«\u{00A0}")
-        let payload = (needsLeadingSpace ? " " : "") + text
+        let payload = DictationInsertion.payload(before: proxy.documentContextBeforeInput ?? "", dictated: text)
+        guard !payload.isEmpty else { return }
         proxy.insertText(payload)
         pushUndo(Undo(inserted: payload, original: "", cursorBack: 0))
         canUndoChanged()
+    }
+
+    // MARK: Dictée progressive (le texte s'écrit dans le champ pendant qu'on parle)
+
+    /// Contexte avant le curseur capturé au démarrage de la dictée, et segment
+    /// déjà inséré dans le champ pour la phrase en cours.
+    @ObservationIgnored private var dictationBefore: String?
+    @ObservationIgnored private var dictationSegment = ""
+    /// Le champ ne correspond plus au segment (frappe manuelle, curseur déplacé) :
+    /// on cesse d'écrire en progressif et on ne réinsérera rien à la fin, pour ne
+    /// jamais doubler un texte déjà présent.
+    @ObservationIgnored private var dictationSegmentBroken = false
+
+    /// Démarre un segment de dictée progressive : mémorise le texte avant le curseur
+    /// pour calculer le raccordement une seule fois, sur le contexte d'origine.
+    func beginDictationSegment() {
+        dictationBefore = proxy?.documentContextBeforeInput ?? ""
+        dictationSegment = ""
+        dictationSegmentBroken = proxy == nil
+    }
+
+    /// Écrit le texte dicté jusqu'ici dans le champ, en ne remplaçant que la partie
+    /// du segment qui a changé depuis la transcription partielle précédente.
+    func updateDictationSegment(_ dictated: String) {
+        guard let dictationBefore, !dictationSegmentBroken else { return }
+        let payload = DictationInsertion.payload(before: dictationBefore, dictated: dictated)
+        applyDictationSegment(payload)
+    }
+
+    /// Valide le segment avec le texte final et l'ajoute à la pile d'annulation.
+    /// Si le segment progressif est cassé mais déjà présent dans le champ, on ne
+    /// réinsère rien (anti-doublon) ; s'il est vide, repli sur l'insertion finale.
+    func endDictationSegment(finalText: String) {
+        let before = dictationBefore
+        let segment = dictationSegment
+        let broken = dictationSegmentBroken
+        dictationBefore = nil
+        dictationSegment = ""
+        dictationSegmentBroken = false
+        guard let before else {
+            insertDictation(finalText)
+            return
+        }
+        if broken {
+            if segment.isEmpty { insertDictation(finalText) }
+            return
+        }
+        let payload = DictationInsertion.payload(before: before, dictated: finalText)
+        // Remet le segment en place le temps d'appliquer le texte final.
+        dictationBefore = before
+        dictationSegment = segment
+        applyDictationSegment(payload)
+        dictationBefore = nil
+        let inserted = dictationSegment
+        dictationSegment = ""
+        if !inserted.isEmpty, !dictationSegmentBroken {
+            pushUndo(Undo(inserted: inserted, original: "", cursorBack: 0))
+            canUndoChanged()
+        }
+        dictationSegmentBroken = false
+    }
+
+    /// Annule la dictée en cours : retire du champ le segment déjà inséré.
+    func cancelDictationSegment() {
+        let segment = dictationSegment
+        let broken = dictationSegmentBroken
+        dictationBefore = nil
+        dictationSegment = ""
+        dictationSegmentBroken = false
+        guard !broken, !segment.isEmpty, let proxy,
+              (proxy.documentContextBeforeInput ?? "").hasSuffix(segment) else { return }
+        for _ in 0..<segment.count { proxy.deleteBackward() }
+    }
+
+    /// Applique `payload` à la place du segment actuel, après avoir vérifié que le
+    /// champ se termine bien par ce segment (sinon, segment cassé : on n'y touche plus).
+    private func applyDictationSegment(_ payload: String) {
+        guard let proxy, payload != dictationSegment else { return }
+        let context = proxy.documentContextBeforeInput ?? ""
+        guard dictationSegment.isEmpty || context.hasSuffix(dictationSegment) else {
+            dictationSegmentBroken = true
+            return
+        }
+        let diff = DictationInsertion.replacement(current: dictationSegment, next: payload)
+        for _ in 0..<diff.deleteCount { proxy.deleteBackward() }
+        if !diff.insert.isEmpty { proxy.insertText(diff.insert) }
+        dictationSegment = payload
     }
 
     private func canUndoChanged() {

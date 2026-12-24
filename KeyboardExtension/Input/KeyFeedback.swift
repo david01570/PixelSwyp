@@ -92,6 +92,31 @@ final class KeyFeedback {
         trackpadEngine = nil
     }
 
+    /// Démarrage de la dictée directe : impulsion nette et son de début
+    /// d'enregistrement, pour savoir sans regarder que le micro écoute.
+    /// Respecte les réglages haptique/son du clavier (son coupé = aucun son).
+    func dictationStarted() {
+        if canUseHaptics {
+            impact.impactOccurred(intensity: 0.8)
+            impact.prepare()
+        }
+        if canUseSound {
+            AudioServicesPlaySystemSound(1113)   // début d'enregistrement
+        }
+    }
+
+    /// Arrêt (ou annulation) de la dictée directe : impulsion plus douce et son
+    /// de fin d'enregistrement, distincts de ceux du démarrage.
+    func dictationStopped() {
+        if canUseHaptics {
+            impact.impactOccurred(intensity: 0.45)
+            impact.prepare()
+        }
+        if canUseSound {
+            AudioServicesPlaySystemSound(1114)   // fin d'enregistrement
+        }
+    }
+
     /// Changement d'accent sélectionné dans la popup.
     func selectionChanged() {
         guard canUseHaptics else { return }

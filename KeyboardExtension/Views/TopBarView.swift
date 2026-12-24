@@ -24,7 +24,7 @@ struct TopBarView: View {
     var body: some View {
         Group {
             if let liveDictation, liveDictation.isInlineActive {
-                InlineDictationBar(dictation: liveDictation, feedback: feedback, theme: theme)
+                InlineDictationBar(dictation: liveDictation, theme: theme)
             } else if let line = clipboard.prompt {
                 let search = clipboard.filingID == nil
                 promptBar(line, symbol: search ? "magnifyingglass" : "folder",
@@ -112,7 +112,7 @@ struct TopBarView: View {
     private var micButton: some View {
         if let liveDictation, liveDictation.isHostReady {
             Button {
-                feedback.selectionChanged()
+                // Retour haptique/sonore géré par le contrôleur (démarrage de dictée).
                 liveDictation.startInline()
             } label: {
                 ZStack(alignment: .topTrailing) {

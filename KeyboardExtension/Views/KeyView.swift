@@ -64,7 +64,7 @@ struct KeyView: View {
         if shapeStyle == .borderless && !isPressed && style != .primary {
             return .clear
         }
-        switch (style, isPressed) {
+        return switch (style, isPressed) {
         case (.character, false): theme.key
         case (.character, true): theme.keyPressed
         case (.special, false): theme.specialKey

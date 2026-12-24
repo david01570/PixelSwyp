@@ -4,8 +4,65 @@ import AVFoundation
 import UIKit
 import SharedKit
 
+/// Pont Objective-C strictement `nonisolated` pour Speech & AVAudioEngine.
+/// Indispensable en Swift 6 : toute closure créée dans une classe `@MainActor`
+/// hérite de l'isolation MainActor et déclenche `dispatch_assert_queue_fail`
+/// (crash instantané SIGTRAP) dès qu'iOS l'appelle sur une file audio ou TCC.
+private enum SpeechBridge {
+    static func requestSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
+        await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { status in
+                continuation.resume(returning: status)
+            }
+        }
+    }
+
+    static func hasValidInputFormat(on engine: AVAudioEngine) -> Bool {
+        let inputNode = engine.inputNode
+        let outputFormat = inputNode.outputFormat(forBus: 0)
+        let inputFormat = inputNode.inputFormat(forBus: 0)
+        return (outputFormat.sampleRate > 0 && outputFormat.channelCount > 0)
+            || (inputFormat.sampleRate > 0 && inputFormat.channelCount > 0)
+    }
+
+    static func installAudioTap(
+        on engine: AVAudioEngine,
+        request: SFSpeechAudioBufferRecognitionRequest
+    ) -> Bool {
+        let inputNode = engine.inputNode
+        let outputFormat = inputNode.outputFormat(forBus: 0)
+        let inputFormat = inputNode.inputFormat(forBus: 0)
+        let format: AVAudioFormat
+        if outputFormat.sampleRate > 0 && outputFormat.channelCount > 0 {
+            format = outputFormat
+        } else if inputFormat.sampleRate > 0 && inputFormat.channelCount > 0 {
+            format = inputFormat
+        } else {
+            return false
+        }
+        inputNode.removeTap(onBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+        }
+        return true
+    }
+
+    static func startRecognitionTask(
+        recognizer: SFSpeechRecognizer,
+        request: SFSpeechAudioBufferRecognitionRequest,
+        onEvent: @escaping @Sendable (_ transcript: String?, _ isFinal: Bool, _ errorCode: Int?, _ errorDescription: String?) -> Void
+    ) -> SFSpeechRecognitionTask {
+        recognizer.recognitionTask(with: request) { result, error in
+            let transcript = result?.bestTranscription.formattedString
+            let isFinal = result?.isFinal ?? false
+            let nsError = error as NSError?
+            onEvent(transcript, isFinal, nsError?.code, error?.localizedDescription)
+        }
+    }
+}
+
 /// Contrôleur de dictée vocale intelligente « Rambler » (façon Pixel 11 / PixelBoard, en français).
-/// Utilise SFSpeechRecognizer (on-device si disponible) puis le moteur `RamblerCleaner`
+/// Utilise SFSpeechRecognizer (on-device si disponible, avec bascule auto en ligne) puis `RamblerCleaner`
 /// et optionnellement une passe d'amélioration IA (Apple Intelligence / Claude / OpenAI / DeepSeek).
 @MainActor
 @Observable
@@ -20,10 +77,11 @@ final class RamblerDictationController {
     var errorMessage: String?
     var savedForKeyboard = false
 
-    @ObservationIgnored private let audioEngine = AVAudioEngine()
+    @ObservationIgnored private var audioEngine: AVAudioEngine?
     @ObservationIgnored private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var recognitionTask: SFSpeechRecognitionTask?
-    @ObservationIgnored private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "fr-FR"))
+    @ObservationIgnored private var recognizer: SFSpeechRecognizer?
+    @ObservationIgnored private var currentSessionID: UUID?
 
     init(settings: KeyboardSettings) {
         self.mode = settings.dictationMode
@@ -42,41 +100,59 @@ final class RamblerDictationController {
         }
     }
 
-    func startRecording(allowNetworkFallback: Bool = true) async {
+    func startRecording(allowOnDevice: Bool = true) async {
         errorMessage = nil
         statusMessage = tr("Préparation du micro…")
         savedForKeyboard = false
 
-        let speechAuthorized = await requestSpeechPermission()
-        guard speechAuthorized else {
-            errorMessage = tr("Autorisation de reconnaissance vocale refusée. Active-la dans Réglages › PixelSwyp.")
-            statusMessage = nil
-            return
-        }
-        let micAuthorized = await requestMicPermission()
-        guard micAuthorized else {
+        // 1. Permission micro (API async native iOS 17+, hors MainActor trap).
+        let micGranted = await AVAudioApplication.requestRecordPermission()
+        guard micGranted else {
             errorMessage = tr("Autorisation micro refusée. Active-la dans Réglages › PixelSwyp.")
             statusMessage = nil
             return
         }
-        guard let recognizer, recognizer.isAvailable else {
+
+        // 2. Permission reconnaissance vocale (via pont `nonisolated`).
+        let speechStatus = await SpeechBridge.requestSpeechAuthorization()
+        guard speechStatus == .authorized else {
+            errorMessage = tr("Autorisation de reconnaissance vocale refusée. Active-la dans Réglages › PixelSwyp.")
+            statusMessage = nil
+            return
+        }
+
+        // 3. Initialisation paresseuse (évite tout crash avant permissions).
+        let speechRecognizer = recognizer ?? SFSpeechRecognizer(locale: Locale(identifier: "fr-FR"))
+        recognizer = speechRecognizer
+        guard let speechRecognizer, speechRecognizer.isAvailable else {
             errorMessage = tr("La dictée vocale française est momentanément indisponible.")
             statusMessage = nil
             return
         }
 
-        stopRecording()
+        stopRecording(resetTranscript: false)
         rawTranscript = ""
         cleanedTranscript = ""
 
+        let sessionID = UUID()
+        currentSessionID = sessionID
+
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
+
+            // Laisse un court délai au matériel audio après activation à froid.
+            let engine = AVAudioEngine()
+            audioEngine = engine
+            if !SpeechBridge.hasValidInputFormat(on: engine) {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard currentSessionID == sessionID else { return }
+            }
 
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
-            let useOnDevice = recognizer.supportsOnDeviceRecognition && allowNetworkFallback
+            let useOnDevice = speechRecognizer.supportsOnDeviceRecognition && allowOnDevice
             if useOnDevice {
                 request.requiresOnDeviceRecognition = true
                 statusMessage = tr("Écoute sur l’iPhone (hors ligne)…")
@@ -85,71 +161,77 @@ final class RamblerDictationController {
             }
             recognitionRequest = request
 
-            Self.installAudioTap(on: audioEngine, request: request)
+            // Installe réellement le tap sur la requête active.
+            guard SpeechBridge.installAudioTap(on: engine, request: request) else {
+                errorMessage = tr("Entrée audio indisponible. Vérifie qu’aucune autre app n’utilise le micro.")
+                statusMessage = nil
+                stopRecording(resetTranscript: false)
+                return
+            }
 
-            audioEngine.prepare()
-            try audioEngine.start()
+            engine.prepare()
+            try engine.start()
             isRecording = true
 
-            recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-                let transcript = result?.bestTranscription.formattedString
-                let isFinal = result?.isFinal ?? false
-                let nsError = error as NSError?
-                let errorCode = nsError?.code
-                let errorDescription = error?.localizedDescription
+            recognitionTask = SpeechBridge.startRecognitionTask(
+                recognizer: speechRecognizer,
+                request: request
+            ) { [weak self] transcript, isFinal, errorCode, errorDescription in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.currentSessionID == sessionID else { return }
                     if let transcript {
                         self.rawTranscript = transcript
                         self.recomputeCleaned()
                         if isFinal {
-                            self.stopRecording()
+                            self.stopRecording(resetTranscript: false)
                         }
                     }
                     if let errorDescription, self.isRecording {
-                        // Si le modèle hors ligne français n'est pas encore téléchargé, bascule automatique en ligne.
+                        // Si le modèle hors ligne français n'est pas encore téléchargé, bascule auto en ligne.
                         if useOnDevice && self.rawTranscript.isEmpty && errorCode != 216 {
-                            self.stopRecording()
-                            await self.startRecording(allowNetworkFallback: false)
+                            self.stopRecording(resetTranscript: false)
+                            await self.startRecording(allowOnDevice: false)
                             return
                         }
                         // Code 216/1110 = annulation normale ou silence court.
                         if errorCode != 216 && errorCode != 1110 {
                             self.errorMessage = errorDescription
                         }
-                        self.stopRecording()
+                        self.stopRecording(resetTranscript: false)
                     }
                 }
             }
         } catch {
             errorMessage = error.localizedDescription
             statusMessage = nil
-            stopRecording()
+            stopRecording(resetTranscript: false)
         }
     }
 
-    private nonisolated static func installAudioTap(on engine: AVAudioEngine, request: SFSpeechAudioBufferRecognitionRequest) {
-        let inputNode = engine.inputNode
-        let format = inputNode.outputFormat(forBus: 0)
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            request.append(buffer)
+    func stopRecording(resetTranscript: Bool = false) {
+        currentSessionID = nil
+        if let engine = audioEngine {
+            if engine.isRunning {
+                engine.stop()
+            }
+            engine.inputNode.removeTap(onBus: 0)
         }
-    }
-
-    func stopRecording() {
-        if audioEngine.isRunning {
-            audioEngine.stop()
-            audioEngine.inputNode.removeTap(onBus: 0)
-        }
+        audioEngine = nil
         recognitionRequest?.endAudio()
         recognitionRequest = nil
         recognitionTask?.cancel()
         recognitionTask = nil
         isRecording = false
-        statusMessage = nil
+        if statusMessage != nil && !savedForKeyboard {
+            statusMessage = nil
+        }
+        if resetTranscript {
+            rawTranscript = ""
+            cleanedTranscript = ""
+        } else {
+            recomputeCleaned()
+        }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        recomputeCleaned()
     }
 
     func polishWithAI(settings: KeyboardSettings) async {
@@ -192,22 +274,6 @@ final class RamblerDictationController {
         UIPasteboard.general.string = finalText
         savedForKeyboard = true
         statusMessage = tr("Prêt ! Reviens dans ton app puis touche la pastille en haut du clavier.")
-    }
-
-    private func requestSpeechPermission() async -> Bool {
-        await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { status in
-                continuation.resume(returning: status == .authorized)
-            }
-        }
-    }
-
-    private func requestMicPermission() async -> Bool {
-        await withCheckedContinuation { continuation in
-            AVAudioApplication.requestRecordPermission { granted in
-                continuation.resume(returning: granted)
-            }
-        }
     }
 }
 
@@ -348,10 +414,12 @@ struct DictationView: View {
                     }
                 }
             }
-            .onAppear {
+            .task {
                 if autoStart {
                     autoStart = false
-                    Task { await dictation.startRecording() }
+                    // Laisse la feuille modale finir sa transition avant les alertes de permissions.
+                    try? await Task.sleep(for: .milliseconds(250))
+                    await dictation.startRecording()
                 }
             }
             .onDisappear {

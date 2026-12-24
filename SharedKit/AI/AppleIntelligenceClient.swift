@@ -56,6 +56,7 @@ public enum AppleIntelligenceClient {
             guard AppleModel.hasPrivateCloudEntitlement else {
                 return tr("Nécessite une autorisation spéciale d'Apple que Swyp n'a pas.")
             }
+            #if HAS_IOS27_SDK
             guard #available(iOS 27.0, *) else { return tr("Nécessite iOS 27 ou plus récent.") }
             let pcc = PrivateCloudComputeLanguageModel()
             switch pcc.availability {
@@ -70,6 +71,9 @@ public enum AppleIntelligenceClient {
             case .unavailable(.deviceNotEligible): return tr("Cet iPhone ne prend pas en charge Private Cloud Compute.")
             case .unavailable: return tr("Private Cloud Compute n'est pas prêt. Vérifiez qu'Apple Intelligence est activé.")
             }
+            #else
+            return tr("Nécessite iOS 27 ou plus récent.")
+            #endif
         }
         #else
         return tr("Apple Intelligence n'est pas disponible dans cette version.")
@@ -109,8 +113,12 @@ public enum AppleIntelligenceClient {
             session = LanguageModelSession(model: local, instructions: instructions)
         case .privateCloud:
             guard AppleModel.hasPrivateCloudEntitlement else { throw AIError.stream(tr("Private Cloud Compute indisponible.")) }
+            #if HAS_IOS27_SDK
             guard #available(iOS 27.0, *) else { throw AIError.stream(tr("Nécessite iOS 27.")) }
             session = LanguageModelSession(model: PrivateCloudComputeLanguageModel(), instructions: instructions)
+            #else
+            throw AIError.stream(tr("Nécessite iOS 27."))
+            #endif
         }
         var result = ""
         for try await snapshot in session.streamResponse(to: prompt) {
@@ -122,6 +130,7 @@ public enum AppleIntelligenceClient {
     }
 
     private static func message(for error: Error) -> String {
+        #if HAS_IOS27_SDK
         if #available(iOS 27.0, *), let error = error as? LanguageModelError {
             switch error {
             case .refusal, .guardrailViolation:
@@ -138,6 +147,7 @@ public enum AppleIntelligenceClient {
                 break
             }
         }
+        #endif
         return tr("Apple Intelligence : \(error.localizedDescription)")
     }
     #endif

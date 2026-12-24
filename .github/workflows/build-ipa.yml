@@ -10,6 +10,10 @@ on:
         description: "Bundle ID de base (modifiable au re-sign dans SideStore/AltStore/Sideloadly)"
         required: false
         default: "com.pixelswyp.keyboard"
+      runner:
+        description: "Runner macOS (macos-26 rapide ou xcode-27)"
+        required: false
+        default: "macos-26"
 
 permissions:
   contents: write
@@ -20,15 +24,32 @@ concurrency:
 
 jobs:
   build-ipa:
-    runs-on: xcode-27
+    runs-on: ${{ github.event.inputs.runner || 'macos-26' }}
     timeout-minutes: 45
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       SWYP_BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'com.pixelswyp.keyboard' }}
       SWYP_ICLOUD: "NO"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Select Xcode and SDK flags
+        run: |
+          if [ -d "/Applications/Xcode_27.2.app/Contents/Developer" ]; then
+            DEV="/Applications/Xcode_27.2.app/Contents/Developer"
+            EXTRA_COND="HAS_IOS27_SDK"
+          else
+            LATEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+            DEV="${LATEST_XCODE}/Contents/Developer"
+            case "$LATEST_XCODE" in
+              *Xcode_27*) EXTRA_COND="HAS_IOS27_SDK" ;;
+              *) EXTRA_COND="" ;;
+            esac
+          fi
+          echo "Using DEVELOPER_DIR=$DEV EXTRA_COND=$EXTRA_COND"
+          echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
+          echo "EXTRA_SWIFT_COND=$EXTRA_COND" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$DEV" xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -43,6 +64,10 @@ jobs:
 
       - name: Build unsigned Release app for iOS device
         run: |
+          COND_ARG=()
+          if [ -n "${EXTRA_SWIFT_COND}" ]; then
+            COND_ARG=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) ${EXTRA_SWIFT_COND}")
+          fi
           xcodebuild \
             -project Swyp.xcodeproj \
             -scheme Swyp \
@@ -53,6 +78,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            "${COND_ARG[@]}" \
             build
 
       - name: Package PixelSwyp.ipa

@@ -154,9 +154,10 @@ extension KeyboardState {
     }
 
     private var characterSize: CGFloat {
-        guard device == .phone, mode == .letters else { return 22 }
-        if !KeyMetrics.usesModernStyle { return 24 }
-        return isLandscape ? 22 : 23
+        let bonus: CGFloat = settings.heightPercent >= 125 ? 2 : (settings.heightPercent >= 115 ? 1.5 : 0)
+        guard device == .phone, mode == .letters else { return 23 + bonus }
+        if !KeyMetrics.usesModernStyle { return 25 + bonus }
+        return (isLandscape ? 23 : 25) + bonus
     }
 
     func style(for kind: KeyKind) -> KeyStyle {

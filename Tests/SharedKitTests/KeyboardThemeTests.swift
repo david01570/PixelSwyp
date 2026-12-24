@@ -39,13 +39,13 @@ struct KeyboardThemeTests {
         defer { defaults.removePersistentDomain(forName: id) }
         let store = SettingsStore(defaults: defaults)
         var settings = store.load()
-        #expect(settings.heightPercent == 100 && settings.hand == .center && settings.palette == .pixel)
+        #expect(settings.heightPercent == 110 && settings.hand == .center && settings.palette == .pixel)
         #expect(settings.layout == .azerty && settings.languages == [.french] && settings.numberRow)
         #expect(settings.keyShape == .expressive && settings.dictationMode == .rambler)
         settings.palette = .mint
         settings.hand = .right
         settings.intensity = 0.4
-        settings.heightPercent = 110
+        settings.heightPercent = 120
         settings.keyShape = .borderless
         settings.keyBounceEnabled = false
         settings.numberHintsEnabled = false
@@ -67,7 +67,7 @@ struct KeyboardThemeTests {
         let restored = store.load()
         #expect(restored.tools.first == .ai && restored.tools.count == KeyboardTool.allCases.count)
         #expect(Set(restored.tools) == Set(KeyboardTool.allCases))
-        #expect(restored.heightPercent == 115)
+        #expect(restored.heightPercent == 130)
     }
 
     @Test(arguments: KeyboardPalette.allCases)

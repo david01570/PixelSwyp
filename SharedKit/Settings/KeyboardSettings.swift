@@ -20,7 +20,7 @@ public struct KeyboardSettings: Sendable, Equatable {
     public var customBackgroundHex = ""
     public var useCustomBackgroundImage = false
     public var backgroundImageDim = 0.45
-    public var keyGapScale = 1.0
+    public var keyGapScale = 0.82
     public var keyCornerRadiusDelta = 0.0
     public var keyShape: KeyShapeStyle = .expressive
     public var keyBounceEnabled = true
@@ -36,7 +36,7 @@ public struct KeyboardSettings: Sendable, Equatable {
     public var liveInlineDictation = true
     public var aiRamblerPolish = false
     public var hand: HandPosition = .center
-    public var heightPercent = 100
+    public var heightPercent = 110
     public var tools = KeyboardTool.allCases
     public var barEnabled = true
     public var toolsPosition: BarPosition = .left
@@ -199,7 +199,7 @@ public struct SettingsStore {
         var settings = KeyboardSettings()
         settings.palette = KeyboardPalette(rawValue: defaults.string(forKey: Key.palette) ?? "") ?? .pixel
         settings.hand = HandPosition(rawValue: defaults.string(forKey: Key.hand) ?? "") ?? .center
-        settings.heightPercent = min(115, max(90, defaults.object(forKey: Key.height) as? Int ?? 100))
+        settings.heightPercent = min(130, max(90, defaults.object(forKey: Key.height) as? Int ?? 110))
         settings.intensity = min(1, max(0, defaults.object(forKey: Key.intensity) as? Double ?? 0.8))
         settings.customAccentHex = defaults.string(forKey: Key.customAccentHex) ?? settings.customAccentHex
         settings.customKeyHex = defaults.string(forKey: Key.customKeyHex) ?? settings.customKeyHex

@@ -162,7 +162,7 @@ struct AppearanceSettings: View {
             }
 
             Section {
-                Stepper("Hauteur · \(settings.heightPercent) %", value: $settings.heightPercent, in: 90...115, step: 5)
+                Stepper("Hauteur · \(settings.heightPercent) %", value: $settings.heightPercent, in: 90...130, step: 5)
                 HStack {
                     Text("Espacement")
                     Slider(value: $settings.keyGapScale, in: 0.6...1.5, step: 0.05)
@@ -203,13 +203,13 @@ struct AppearanceSettings: View {
                     settings.customBackgroundHex = ""
                     settings.useCustomBackgroundImage = false
                     settings.backgroundImageDim = 0.45
-                    settings.keyGapScale = 1.0
+                    settings.keyGapScale = 0.82
                     settings.keyCornerRadiusDelta = 0.0
                     settings.keyShape = .expressive
                     settings.keyBounceEnabled = true
                     settings.keyRippleEnabled = true
                     settings.swipeTrailGlow = true
-                    settings.heightPercent = 100
+                    settings.heightPercent = 110
                     settings.hand = .center
                     settings.tools = KeyboardTool.allCases
                     settings.barEnabled = true
@@ -223,8 +223,8 @@ struct AppearanceSettings: View {
                 .disabled(settings.palette == .pixel && settings.keyShape == .expressive &&
                           settings.keyBounceEnabled && settings.keyRippleEnabled &&
                           settings.swipeTrailGlow && !settings.useCustomBackgroundImage &&
-                          settings.keyGapScale == 1.0 && settings.keyCornerRadiusDelta == 0.0 &&
-                          settings.heightPercent == 100 && settings.hand == .center &&
+                          settings.keyGapScale == 0.82 && settings.keyCornerRadiusDelta == 0.0 &&
+                          settings.heightPercent == 110 && settings.hand == .center &&
                           settings.tools == KeyboardTool.allCases && settings.barEnabled &&
                           settings.aiPosition == .right && settings.toolsPosition == .left &&
                           settings.hiddenTools.isEmpty)

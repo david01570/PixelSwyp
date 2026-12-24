@@ -319,6 +319,41 @@ final class BackgroundDictationService {
         }
         state = audioEngine?.isRunning == true ? .standby : .idle
         publishSnapshot(resultID: finalText.isEmpty ? nil : finishedID)
+
+        if mode == .rambler, !finalText.isEmpty, SettingsStore().load().aiRamblerPolish {
+            let capturedRaw = rawText
+            let capturedID = finishedID ?? UUID()
+            Task { @MainActor [weak self] in
+                await self?.polishFinishedUtterance(finalText, raw: capturedRaw, resultID: capturedID)
+            }
+        }
+    }
+
+    private func polishFinishedUtterance(_ text: String, raw: String, resultID: UUID) async {
+        // Ne pas écraser une nouvelle dictée déjà démarrée.
+        guard utteranceID == nil, state == .standby || state == .idle else { return }
+        let settings = SettingsStore().loadForUse()
+        let provider = settings.aiProvider
+        let model = settings.aiModel(for: provider)
+        let key = provider.requiresKey ? APIKeyStore(provider: provider).read() ?? "" : ""
+        guard !provider.requiresKey || !key.isEmpty else { return }
+        do {
+            let polished = try await AIClient.stream(
+                provider: provider,
+                model: model,
+                action: .improve,
+                text: text,
+                apiKey: key,
+                preferences: "Transforme cette dictée vocale française en texte naturel, clair et ponctué. Garde exactement le sens."
+            ) { _ in }
+            let trimmed = polished.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, utteranceID == nil, state == .standby || state == .idle else { return }
+            cleanedText = trimmed
+            PendingDictationStore().save(PendingDictation(id: resultID, text: trimmed, rawText: raw, mode: .rambler))
+            publishSnapshot(resultID: resultID)
+        } catch {
+            // Repli silencieux sur le nettoyage local RamblerCleaner déjà publié.
+        }
     }
 
     // MARK: App Group + Darwin

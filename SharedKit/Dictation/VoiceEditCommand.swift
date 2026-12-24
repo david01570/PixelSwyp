@@ -13,7 +13,12 @@ import Foundation
 public enum VoiceEditCommand: Equatable, Sendable {
     case deleteLastSentence
     case deleteLastWord
+    case deleteLastTwoWords
     case deleteAll
+    case undo
+    case capitalizeLastWord
+    case wrapInQuotes
+    case appendPunctuation(String)
     case newLine
     case newParagraph
     case replace(from: String, to: String)
@@ -39,12 +44,31 @@ public enum VoiceEditCommand: Equatable, Sendable {
         ("enleve la derniere phrase", .deleteLastSentence),
         ("efface cette phrase", .deleteLastSentence),
         ("efface la phrase", .deleteLastSentence),
+        ("efface les deux derniers mots", .deleteLastTwoWords),
+        ("supprime les deux derniers mots", .deleteLastTwoWords),
         ("efface le dernier mot", .deleteLastWord),
         ("supprime le dernier mot", .deleteLastWord),
         ("enleve le dernier mot", .deleteLastWord),
         ("efface tout", .deleteAll),
         ("supprime tout", .deleteAll),
         ("tout effacer", .deleteAll),
+        ("annule ca", .undo),
+        ("annuler", .undo),
+        ("annule", .undo),
+        ("defais ca", .undo),
+        ("reviens en arriere", .undo),
+        ("annule la derniere action", .undo),
+        ("mets une majuscule", .capitalizeLastWord),
+        ("mets en majuscule", .capitalizeLastWord),
+        ("majuscule", .capitalizeLastWord),
+        ("mets entre guillemets", .wrapInQuotes),
+        ("entre guillemets", .wrapInQuotes),
+        ("point d'interrogation", .appendPunctuation("\u{202F}?")),
+        ("point d'exclamation", .appendPunctuation("\u{202F}!")),
+        ("point virgule", .appendPunctuation("\u{202F};")),
+        ("points de suspension", .appendPunctuation("…")),
+        ("point final", .appendPunctuation(".")),
+        ("point", .appendPunctuation(".")),
         ("a la ligne", .newLine),
         ("nouvelle ligne", .newLine),
         ("retour a la ligne", .newLine),
@@ -95,23 +119,59 @@ public enum VoiceEditCommand: Equatable, Sendable {
     public func edit(before: String) -> Edit? {
         let chars = Array(before)
         switch self {
+        case .undo:
+            return nil
+
         case .deleteAll:
             guard !chars.isEmpty else { return nil }
             return Edit(deleteCount: chars.count, insert: "", removed: before)
 
         case .deleteLastWord:
+            return Self.deleteWords(chars, count: 1)
+
+        case .deleteLastTwoWords:
+            return Self.deleteWords(chars, count: 2)
+
+        case .capitalizeLastWord:
             var end = chars.count
             while end > 0, chars[end - 1].isWhitespace { end -= 1 }
             guard end > 0 else { return nil }
             var start = end
             while start > 0, !chars[start - 1].isWhitespace { start -= 1 }
-            // Emporte aussi l'espace de raccordement, sauf après une ponctuation
-            // (« Bonjour. Monde » -> « Bonjour. » garde son espace).
-            if start > 1, chars[start - 1] == " ", !".!?…".contains(chars[start - 2]) {
-                start -= 1
-            }
-            return Edit(deleteCount: chars.count - start, insert: "",
+            let word = String(chars[start..<end])
+            let suffix = String(chars[end...])
+            let capitalized = word.prefix(1).uppercased() + word.dropFirst()
+            guard capitalized != word else { return nil }
+            return Edit(deleteCount: chars.count - start, insert: capitalized + suffix,
                         removed: String(chars[start...]))
+
+        case .wrapInQuotes:
+            var end = chars.count
+            while end > 0, chars[end - 1].isWhitespace { end -= 1 }
+            guard end > 0 else { return nil }
+            var start = 0
+            var index = end
+            while index > 0 {
+                let ch = chars[index - 1]
+                if ".!?…".contains(ch) || ch.isNewline {
+                    start = index
+                    break
+                }
+                index -= 1
+            }
+            while start < end, chars[start].isWhitespace { start += 1 }
+            guard start < end else { return nil }
+            let sentence = String(chars[start..<end])
+            let suffix = String(chars[end...])
+            return Edit(deleteCount: chars.count - start,
+                        insert: "«\u{00A0}" + sentence + "\u{00A0}»" + suffix,
+                        removed: String(chars[start...]))
+
+        case .appendPunctuation(let symbol):
+            var end = chars.count
+            while end > 0, chars[end - 1] == " " || chars[end - 1] == "\t" { end -= 1 }
+            guard end > 0 else { return nil }
+            return Edit(deleteCount: chars.count - end, insert: symbol, removed: String(chars[end...]))
 
         case .deleteLastSentence:
             var end = chars.count
@@ -163,9 +223,28 @@ public enum VoiceEditCommand: Equatable, Sendable {
         }
     }
 
+    private static func deleteWords(_ chars: [Character], count: Int) -> Edit? {
+        var cursor = chars.count
+        var removedAny = false
+        for _ in 0..<count {
+            while cursor > 0, chars[cursor - 1].isWhitespace { cursor -= 1 }
+            guard cursor > 0 else { break }
+            removedAny = true
+            while cursor > 0, !chars[cursor - 1].isWhitespace { cursor -= 1 }
+            // Emporte aussi l'espace de raccordement, sauf après une ponctuation.
+            if cursor > 1, chars[cursor - 1] == " ", !".!?…".contains(chars[cursor - 2]) {
+                cursor -= 1
+            }
+        }
+        guard removedAny else { return nil }
+        return Edit(deleteCount: chars.count - cursor, insert: "",
+                    removed: String(chars[cursor...]))
+    }
+
     /// Minuscules, accents repliés, ponctuation finale retirée, espaces réduits.
     static func normalize(_ text: String) -> String {
         let folded = text.lowercased()
+            .replacingOccurrences(of: "’", with: "'")
             .folding(options: .diacriticInsensitive, locale: Locale(identifier: "fr_FR"))
         let cleaned = folded.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!?…,;:"))

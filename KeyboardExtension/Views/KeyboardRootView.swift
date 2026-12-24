@@ -21,8 +21,7 @@ struct KeyboardRootView: View {
 
     var body: some View {
         let scheme = state.colorScheme(fallback: colorScheme)
-        let theme = state.settings.palette.theme(dark: scheme == .dark, reduceTransparency: reduceTransparency,
-                                                 intensity: state.settings.intensity)
+        let theme = state.settings.resolvedTheme(dark: scheme == .dark, reduceTransparency: reduceTransparency)
         let metrics = state.metrics
         let modernPortrait = KeyMetrics.usesModernStyle && state.device == .phone && !state.isLandscape
 
@@ -74,8 +73,20 @@ struct KeyboardRootView: View {
             // dégradé iOS 26) laissaient passer les touchers, et un bouton icône ne répondait
             // que si le doigt tombait sur le trait du symbole.
             TouchCatcher()
-            KeyboardBackdrop(theme: theme, headerHeight: metrics.topBarHeight)
+            if state.settings.useCustomBackgroundImage, let bgImage = state.backgroundImage {
+                GeometryReader { proxy in
+                    Image(uiImage: bgImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                        .overlay((scheme == .dark ? Color.black : Color.white).opacity(state.settings.backgroundImageDim))
+                }
                 .allowsHitTesting(false)
+            } else {
+                KeyboardBackdrop(theme: theme, headerHeight: metrics.topBarHeight)
+                    .allowsHitTesting(false)
+            }
         }
         .environment(\.colorScheme, scheme)
         .environment(\.locale, AppLanguage.locale(for: state.settings.menuLanguage))
@@ -137,17 +148,26 @@ private struct KeysLayer: View {
     var body: some View {
         let geometry = KeyboardGeometry(rows: state.rows, size: size, metrics: metrics, rowWeights: state.rowWeights)
         let shapeStyle = state.settings.keyShape
-        let cornerRadius = shapeStyle.cornerRadius(base: metrics.cornerRadius, isPhone: state.device == .phone)
-        let showHints = state.settings.numberHintsEnabled && !state.settings.numberRow && state.mode == .letters
-        let digitHints = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+        let baseRadius = shapeStyle.cornerRadius(base: metrics.cornerRadius, isPhone: state.device == .phone)
+        let cornerRadius = max(3, min(24, baseRadius + CGFloat(state.settings.keyCornerRadiusDelta)))
+        let showNumberHints = state.settings.numberHintsEnabled && state.mode == .letters
+        let showFlickHints = state.settings.punctuationFlickEnabled && state.mode == .letters
 
         ZStack(alignment: .topLeading) {
             ForEach(geometry.keys) { key in
                 let hint: String? = {
-                    guard showHints, key.row == 0, case .character = key.kind else { return nil }
+                    guard case .character(let base) = key.kind else { return nil }
                     let parts = key.id.split(separator: "-")
-                    guard parts.count == 2, let col = Int(parts[1]), digitHints.indices.contains(col) else { return nil }
-                    return digitHints[col]
+                    let col = parts.count == 2 ? Int(parts[1]) : nil
+                    return FrenchFlickMap.hint(
+                        for: base,
+                        row: key.row,
+                        column: col,
+                        numberRowVisible: state.settings.numberRow,
+                        showNumberHints: showNumberHints,
+                        showPunctuationHints: showFlickHints,
+                        language: state.language
+                    )
                 }()
                 KeyView(
                     // Trackpad actif : touches vierges, comme sur le clavier iOS.
@@ -159,6 +179,7 @@ private struct KeysLayer: View {
                     cornerRadius: cornerRadius,
                     shapeStyle: shapeStyle,
                     bounceEnabled: state.settings.keyBounceEnabled,
+                    rippleEnabled: state.settings.keyRippleEnabled,
                     hint: state.isTrackpadActive ? nil : hint
                 )
                 .frame(width: key.visualFrame.width, height: key.visualFrame.height)

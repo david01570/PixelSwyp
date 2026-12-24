@@ -190,7 +190,7 @@ public enum AIAction: Equatable, Sendable {
     case saved(SavedAIAction)
     case reply, summarize, improve
     case development(DevTool)
-    case fix, rephrase, formal, friendly, shorten, translateEnglish, translateFrench, translateSpanish
+    case fix, rephrase, formal, friendly, expressive, shorten, translateEnglish, translateFrench, translateSpanish
     case custom(String)
 
     public static let presets: [AIAction] = [.reply, .summarize, .improve, .fix, .rephrase, .formal, .friendly, .shorten, .translateEnglish, .translateFrench, .translateSpanish]
@@ -213,6 +213,7 @@ public enum AIAction: Equatable, Sendable {
         case .rephrase: "rephrase"
         case .formal: "formal"
         case .friendly: "friendly"
+        case .expressive: "expressive"
         case .shorten: "shorten"
         case .translateEnglish: "english"
         case .translateFrench: "french"
@@ -232,6 +233,7 @@ public enum AIAction: Equatable, Sendable {
         case .rephrase: tr("Reformuler")
         case .formal: tr("Plus formel")
         case .friendly: tr("Plus amical")
+        case .expressive: tr("Expressif")
         case .shorten: tr("Raccourcir")
         case .translateEnglish: tr("En anglais")
         case .translateFrench: tr("En français")
@@ -251,6 +253,7 @@ public enum AIAction: Equatable, Sendable {
         case .rephrase: "arrow.triangle.2.circlepath"
         case .formal: "briefcase"
         case .friendly: "face.smiling"
+        case .expressive: "sparkles.rectangle.stack"
         case .shorten: "arrow.down.right.and.arrow.up.left"
         case .translateEnglish, .translateFrench, .translateSpanish: "globe"
         case .development(let tool): tool.symbol
@@ -276,6 +279,8 @@ public enum AIAction: Equatable, Sendable {
             "Rewrite the text in a more formal, professional register suitable for work email. Keep the meaning and original language. Never translate."
         case .friendly:
             "Rewrite the text in a warmer, friendlier, more casual register. Keep the meaning and original language. Never translate."
+        case .expressive:
+            "Rewrite the text in a vivid, natural, expressive style that captures emotion and energy without sounding exaggerated. Keep the original meaning and language. Never translate or invent new facts."
         case .shorten:
             "Make the text noticeably shorter and more direct while keeping every important piece of information."
         case .translateEnglish:
@@ -338,7 +343,7 @@ public enum AIRequest {
     // La langue du passage prime sur celle du clavier et sur les préférences de style.
     static func toneLanguage(_ action: AIAction, text: String) -> NLLanguage? {
         switch action {
-        case .formal, .friendly, .summarize, .improve, .fix, .rephrase, .shorten: dominantLanguage(of: text)
+        case .formal, .friendly, .expressive, .summarize, .improve, .fix, .rephrase, .shorten: dominantLanguage(of: text)
         default: nil
         }
     }

@@ -57,6 +57,7 @@ final class KeyboardState {
 
     var keyboardWidth: CGFloat = 0
     var expandedForSession = false
+    var backgroundImage: UIImage?
     var hand: HandPosition {
         device == .phone && !isLandscape && !expandedForSession ? settings.hand : .center
     }
@@ -67,6 +68,9 @@ final class KeyboardState {
             result.rowHeight *= CGFloat(settings.heightPercent) / 100
             if hand != .center { result.horizontalGap = 4 }
         }
+        let gapScale = CGFloat(min(1.5, max(0.6, settings.keyGapScale)))
+        result.horizontalGap *= gapScale
+        result.verticalGap *= gapScale
         if !showsHeader {
             result.topBarHeight = KeyMetrics.usesModernStyle && !isLandscape ? 10 : 0
         }

@@ -91,6 +91,17 @@ struct DictationView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
 
+                    if activeMode == .rambler {
+                        Toggle(isOn: $settings.aiRamblerPolish) {
+                            Label("Affinage IA auto en fin de phrase (\(settings.aiProvider.displayName))", systemImage: "sparkles")
+                                .font(.footnote.weight(.medium))
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
                     // Bouton micro central façon Pixel 11 Material 3 Expressive.
                     Button {
                         localError = nil

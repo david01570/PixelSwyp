@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import SharedKit
 
 struct AppearanceSettings: View {
@@ -6,6 +7,13 @@ struct AppearanceSettings: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var previewDark: Bool?
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var bgPreviewImage: UIImage? = BackgroundImageStore.load()
+    @State private var accentColor: Color = Color(hex: "#1C73E8") ?? .blue
+    @State private var hasCustomKeyColor = false
+    @State private var keyColor: Color = Color(white: 0.2)
+    @State private var hasCustomBgColor = false
+    @State private var bgColor: Color = Color(white: 0.1)
 
     var body: some View {
         List {
@@ -29,11 +37,16 @@ struct AppearanceSettings: View {
                             Button {
                                 settings.palette = palette
                             } label: {
-                                Circle().fill(palette.color.gradient)
+                                let fillColor = palette == .custom
+                                    ? (Color(hex: settings.customAccentHex) ?? palette.color)
+                                    : palette.color
+                                Circle().fill(fillColor.gradient)
                                     .frame(width: 34, height: 34)
                                     .overlay {
                                         if settings.palette == palette {
                                             Image(systemName: "checkmark").font(.headline.bold()).foregroundStyle(.white)
+                                        } else if palette == .custom {
+                                            Image(systemName: "eyedropper").font(.caption.bold()).foregroundStyle(.white)
                                         }
                                     }
                                     .frame(minWidth: 40, minHeight: 44)
@@ -50,7 +63,8 @@ struct AppearanceSettings: View {
                     HStack {
                         Text("Intensité")
                         Slider(value: $settings.intensity, in: 0...1, step: 0.05)
-                            .tint(settings.palette.color).accessibilityLabel("Intensité du thème")
+                            .tint(settings.palette == .custom ? accentColor : settings.palette.color)
+                            .accessibilityLabel("Intensité du thème")
                     }
                 }
                 Picker("Style des touches", selection: $settings.keyShape) {
@@ -60,19 +74,114 @@ struct AppearanceSettings: View {
                 }
                 .pickerStyle(.segmented)
                 Toggle("Rebond des touches (Pixel)", isOn: $settings.keyBounceEnabled)
+                Toggle("Effet ripple (Material 3)", isOn: $settings.keyRippleEnabled)
                 Toggle("Traînée lumineuse swipe", isOn: $settings.swipeTrailGlow)
             } footer: {
-                Text("Le thème s’adapte au mode clair ou sombre de chaque app. Noir OLED offre un contraste maximal.")
+                Text("Le thème s’adapte au mode clair ou sombre de chaque app. Perso permet des couleurs HEX exactes et une image de fond.")
+            }
+
+            if settings.palette == .custom {
+                Section("Couleurs HEX personnalisées") {
+                    ColorPicker("Accent (Retour / Swipe)", selection: $accentColor, supportsOpacity: false)
+                        .onChange(of: accentColor) { _, newColor in
+                            settings.customAccentHex = newColor.toHex()
+                        }
+                    HStack {
+                        Text("Code HEX accent")
+                        Spacer()
+                        TextField("#1C73E8", text: $settings.customAccentHex)
+                            .multilineTextAlignment(.trailing)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .font(.body.monospaced())
+                            .frame(width: 100)
+                            .onChange(of: settings.customAccentHex) { _, hex in
+                                if let parsed = Color(hex: hex), parsed.toHex() != accentColor.toHex() {
+                                    accentColor = parsed
+                                }
+                            }
+                    }
+                    Toggle("Couleur des touches perso", isOn: $hasCustomKeyColor)
+                        .onChange(of: hasCustomKeyColor) { _, active in
+                            settings.customKeyHex = active ? keyColor.toHex() : ""
+                        }
+                    if hasCustomKeyColor {
+                        ColorPicker("Touches", selection: $keyColor, supportsOpacity: false)
+                            .onChange(of: keyColor) { _, newColor in
+                                settings.customKeyHex = newColor.toHex()
+                            }
+                    }
+                    Toggle("Couleur de fond perso", isOn: $hasCustomBgColor)
+                        .onChange(of: hasCustomBgColor) { _, active in
+                            settings.customBackgroundHex = active ? bgColor.toHex() : ""
+                        }
+                    if hasCustomBgColor {
+                        ColorPicker("Fond", selection: $bgColor, supportsOpacity: false)
+                            .onChange(of: bgColor) { _, newColor in
+                                settings.customBackgroundHex = newColor.toHex()
+                            }
+                    }
+                }
+            }
+
+            Section {
+                PhotosPicker(selection: $selectedPhoto, matching: .images) {
+                    Label(bgPreviewImage == nil ? tr("Choisir une image de fond") : tr("Changer l’image de fond"),
+                          systemImage: "photo.on.rectangle.angled")
+                }
+                .onChange(of: selectedPhoto) { _, item in
+                    guard let item else { return }
+                    Task {
+                        if let data = try? await item.loadTransferable(type: Data.self),
+                           let image = UIImage(data: data),
+                           BackgroundImageStore.save(image) {
+                            bgPreviewImage = BackgroundImageStore.load()
+                            settings.useCustomBackgroundImage = true
+                        }
+                    }
+                }
+                if bgPreviewImage != nil {
+                    Toggle("Afficher l’image de fond", isOn: $settings.useCustomBackgroundImage)
+                    HStack {
+                        Text("Contraste / voile")
+                        Slider(value: $settings.backgroundImageDim, in: 0...0.85, step: 0.05)
+                    }
+                    Button("Supprimer l’image de fond", role: .destructive) {
+                        BackgroundImageStore.remove()
+                        bgPreviewImage = nil
+                        settings.useCustomBackgroundImage = false
+                    }
+                }
+            } header: {
+                Text("Image de fond (façon Gboard)")
+            } footer: {
+                Text("L’image est redimensionnée localement dans le conteneur partagé pour rester fluide et respecter ta vie privée.")
             }
 
             Section {
                 Stepper("Hauteur · \(settings.heightPercent) %", value: $settings.heightPercent, in: 90...115, step: 5)
+                HStack {
+                    Text("Espacement")
+                    Slider(value: $settings.keyGapScale, in: 0.6...1.5, step: 0.05)
+                    Text("\(Int((settings.keyGapScale * 100).rounded())) %")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 46, alignment: .trailing)
+                }
+                HStack {
+                    Text("Arrondi")
+                    Slider(value: $settings.keyCornerRadiusDelta, in: -4...6, step: 1)
+                    Text(settings.keyCornerRadiusDelta >= 0 ? "+\(Int(settings.keyCornerRadiusDelta))" : "\(Int(settings.keyCornerRadiusDelta))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 34, alignment: .trailing)
+                }
                 Picker("Une main", selection: $settings.hand) {
                     ForEach(HandPosition.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
             } header: {
-                Text("Taille et mode une main")
+                Text("Taille, espacement et une main")
             } footer: {
                 Text("La hauteur s’applique en portrait. Sur iPhone, touche la flèche latérale pour retrouver toute la largeur jusqu’à la fermeture du clavier.")
             }
@@ -86,8 +195,16 @@ struct AppearanceSettings: View {
                 Button("Rétablir l’apparence PixelSwyp") {
                     settings.palette = .pixel
                     settings.intensity = KeyboardSettings().intensity
+                    settings.customAccentHex = "#1C73E8"
+                    settings.customKeyHex = ""
+                    settings.customBackgroundHex = ""
+                    settings.useCustomBackgroundImage = false
+                    settings.backgroundImageDim = 0.45
+                    settings.keyGapScale = 1.0
+                    settings.keyCornerRadiusDelta = 0.0
                     settings.keyShape = .expressive
                     settings.keyBounceEnabled = true
+                    settings.keyRippleEnabled = true
                     settings.swipeTrailGlow = true
                     settings.heightPercent = 100
                     settings.hand = .center
@@ -96,15 +213,27 @@ struct AppearanceSettings: View {
                     settings.aiPosition = .right
                     settings.toolsPosition = .left
                     settings.hiddenTools = []
+                    hasCustomKeyColor = false
+                    hasCustomBgColor = false
                     previewDark = nil
                 }
                 .disabled(settings.palette == .pixel && settings.keyShape == .expressive &&
-                          settings.keyBounceEnabled && settings.swipeTrailGlow &&
+                          settings.keyBounceEnabled && settings.keyRippleEnabled &&
+                          settings.swipeTrailGlow && !settings.useCustomBackgroundImage &&
+                          settings.keyGapScale == 1.0 && settings.keyCornerRadiusDelta == 0.0 &&
                           settings.heightPercent == 100 && settings.hand == .center &&
                           settings.tools == KeyboardTool.allCases && settings.barEnabled &&
                           settings.aiPosition == .right && settings.toolsPosition == .left &&
                           settings.hiddenTools.isEmpty)
             }
+        }
+        .onAppear {
+            if let accent = Color(hex: settings.customAccentHex) { accentColor = accent }
+            hasCustomKeyColor = !settings.customKeyHex.isEmpty
+            if let k = Color(hex: settings.customKeyHex) { keyColor = k }
+            hasCustomBgColor = !settings.customBackgroundHex.isEmpty
+            if let b = Color(hex: settings.customBackgroundHex) { bgColor = b }
+            bgPreviewImage = BackgroundImageStore.load()
         }
         .navigationTitle("Apparence")
         .navigationBarTitleDisplayMode(.inline)
@@ -112,14 +241,15 @@ struct AppearanceSettings: View {
 
     private var previewMetrics: KeyMetrics {
         var metrics = KeyMetrics.standard(device: .phone, landscape: false)
-        metrics.horizontalGap = 4
-        metrics.verticalGap = 5
+        let scale = CGFloat(min(1.5, max(0.6, settings.keyGapScale)))
+        metrics.horizontalGap = 4 * scale
+        metrics.verticalGap = 5 * scale
         return metrics
     }
 
     private var preview: some View {
         let dark = previewDark ?? (scheme == .dark)
-        let theme = settings.palette.theme(dark: dark, reduceTransparency: reduceTransparency, intensity: settings.intensity)
+        let theme = settings.resolvedTheme(dark: dark, reduceTransparency: reduceTransparency)
         let rows = LayoutProvider.rows(layout: settings.layout, mode: .letters, device: .phone,
                                        showsGlobeKey: false, showsEmojiKey: settings.showsEmojiKey,
                                        numberRow: settings.numberRow, periodKey: settings.showsPeriodKey)
@@ -132,7 +262,7 @@ struct AppearanceSettings: View {
                 let size = CGSize(width: proxy.size.width - inset, height: proxy.size.height)
                 let geometry = KeyboardGeometry(rows: rows, size: size, metrics: previewMetrics,
                     rowWeights: LayoutProvider.rowWeights(rowCount: rows.count, numberRow: settings.numberRow, mode: .letters))
-                let radius = settings.keyShape.cornerRadius(base: 5, isPhone: true)
+                let radius = max(3, min(18, settings.keyShape.cornerRadius(base: 5, isPhone: true) + CGFloat(settings.keyCornerRadiusDelta) * 0.7))
                 ForEach(geometry.keys) { key in
                     let isReturn = key.kind == .returnKey
                     let fill: Color = isReturn ? theme.primaryKey
@@ -153,7 +283,18 @@ struct AppearanceSettings: View {
         .foregroundStyle(theme.foreground)
         .padding(8)
         .background {
-            KeyboardBackdrop(theme: theme, headerHeight: 30)
+            if settings.useCustomBackgroundImage, let bgPreviewImage {
+                GeometryReader { proxy in
+                    Image(uiImage: bgPreviewImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                        .overlay((dark ? Color.black : Color.white).opacity(settings.backgroundImageDim))
+                }
+            } else {
+                KeyboardBackdrop(theme: theme, headerHeight: 30)
+            }
         }
         .background(dark ? Color(white: 0.13) : Color(white: 0.89))
         .accessibilityHidden(true)

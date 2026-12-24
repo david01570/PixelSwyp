@@ -15,8 +15,18 @@ public enum BarPosition: String, CaseIterable, Sendable {
 public struct KeyboardSettings: Sendable, Equatable {
     public var palette: KeyboardPalette = .pixel
     public var intensity = 0.8
+    public var customAccentHex = "#1C73E8"
+    public var customKeyHex = ""
+    public var customBackgroundHex = ""
+    public var useCustomBackgroundImage = false
+    public var backgroundImageDim = 0.45
+    public var keyGapScale = 1.0
+    public var keyCornerRadiusDelta = 0.0
     public var keyShape: KeyShapeStyle = .expressive
     public var keyBounceEnabled = true
+    public var keyRippleEnabled = true
+    public var punctuationFlickEnabled = true
+    public var autoFrenchAccents = true
     public var numberHintsEnabled = true
     public var swipeTrailGlow = true
     public var backspaceSwipeDelete = true
@@ -81,6 +91,20 @@ public struct KeyboardSettings: Sendable, Equatable {
         aiModels[provider.rawValue] ?? provider.defaultModel
     }
 
+    public func resolvedTheme(dark: Bool, reduceTransparency: Bool) -> KeyboardTheme {
+        if palette == .custom {
+            return KeyboardPalette.customTheme(
+                accentHex: customAccentHex,
+                keyHex: customKeyHex.isEmpty ? nil : customKeyHex,
+                backgroundHex: customBackgroundHex.isEmpty ? nil : customBackgroundHex,
+                dark: dark,
+                reduceTransparency: reduceTransparency,
+                intensity: intensity
+            )
+        }
+        return palette.theme(dark: dark, reduceTransparency: reduceTransparency, intensity: intensity)
+    }
+
     public init() {}
 
     /// Active ou désactive une langue, sans jamais vider la liste ni changer l'ordre des autres.
@@ -107,8 +131,18 @@ public struct SettingsStore {
     private enum Key {
         static let palette = "settings.palette"
         static let intensity = "settings.intensity"
+        static let customAccentHex = "settings.customAccentHex"
+        static let customKeyHex = "settings.customKeyHex"
+        static let customBackgroundHex = "settings.customBackgroundHex"
+        static let useCustomBackgroundImage = "settings.useCustomBackgroundImage"
+        static let backgroundImageDim = "settings.backgroundImageDim"
+        static let keyGapScale = "settings.keyGapScale"
+        static let keyCornerRadiusDelta = "settings.keyCornerRadiusDelta"
         static let keyShape = "settings.keyShape"
         static let keyBounce = "settings.keyBounceEnabled"
+        static let keyRipple = "settings.keyRippleEnabled"
+        static let punctuationFlick = "settings.punctuationFlickEnabled"
+        static let autoFrenchAccents = "settings.autoFrenchAccents"
         static let numberHints = "settings.numberHintsEnabled"
         static let swipeTrailGlow = "settings.swipeTrailGlow"
         static let backspaceSwipeDelete = "settings.backspaceSwipeDelete"
@@ -167,8 +201,18 @@ public struct SettingsStore {
         settings.hand = HandPosition(rawValue: defaults.string(forKey: Key.hand) ?? "") ?? .center
         settings.heightPercent = min(115, max(90, defaults.object(forKey: Key.height) as? Int ?? 100))
         settings.intensity = min(1, max(0, defaults.object(forKey: Key.intensity) as? Double ?? 0.8))
+        settings.customAccentHex = defaults.string(forKey: Key.customAccentHex) ?? settings.customAccentHex
+        settings.customKeyHex = defaults.string(forKey: Key.customKeyHex) ?? settings.customKeyHex
+        settings.customBackgroundHex = defaults.string(forKey: Key.customBackgroundHex) ?? settings.customBackgroundHex
+        settings.useCustomBackgroundImage = bool(Key.useCustomBackgroundImage, default: settings.useCustomBackgroundImage)
+        settings.backgroundImageDim = min(0.85, max(0, defaults.object(forKey: Key.backgroundImageDim) as? Double ?? settings.backgroundImageDim))
+        settings.keyGapScale = min(1.5, max(0.6, defaults.object(forKey: Key.keyGapScale) as? Double ?? settings.keyGapScale))
+        settings.keyCornerRadiusDelta = min(6, max(-4, defaults.object(forKey: Key.keyCornerRadiusDelta) as? Double ?? settings.keyCornerRadiusDelta))
         settings.keyShape = KeyShapeStyle(rawValue: defaults.string(forKey: Key.keyShape) ?? "") ?? .expressive
         settings.keyBounceEnabled = bool(Key.keyBounce, default: settings.keyBounceEnabled)
+        settings.keyRippleEnabled = bool(Key.keyRipple, default: settings.keyRippleEnabled)
+        settings.punctuationFlickEnabled = bool(Key.punctuationFlick, default: settings.punctuationFlickEnabled)
+        settings.autoFrenchAccents = bool(Key.autoFrenchAccents, default: settings.autoFrenchAccents)
         settings.numberHintsEnabled = bool(Key.numberHints, default: settings.numberHintsEnabled)
         settings.swipeTrailGlow = bool(Key.swipeTrailGlow, default: settings.swipeTrailGlow)
         settings.backspaceSwipeDelete = bool(Key.backspaceSwipeDelete, default: settings.backspaceSwipeDelete)
@@ -228,8 +272,18 @@ public struct SettingsStore {
         defaults.set(settings.hand.rawValue, forKey: Key.hand)
         defaults.set(settings.heightPercent, forKey: Key.height)
         defaults.set(settings.intensity, forKey: Key.intensity)
+        defaults.set(settings.customAccentHex, forKey: Key.customAccentHex)
+        defaults.set(settings.customKeyHex, forKey: Key.customKeyHex)
+        defaults.set(settings.customBackgroundHex, forKey: Key.customBackgroundHex)
+        defaults.set(settings.useCustomBackgroundImage, forKey: Key.useCustomBackgroundImage)
+        defaults.set(settings.backgroundImageDim, forKey: Key.backgroundImageDim)
+        defaults.set(settings.keyGapScale, forKey: Key.keyGapScale)
+        defaults.set(settings.keyCornerRadiusDelta, forKey: Key.keyCornerRadiusDelta)
         defaults.set(settings.keyShape.rawValue, forKey: Key.keyShape)
         defaults.set(settings.keyBounceEnabled, forKey: Key.keyBounce)
+        defaults.set(settings.keyRippleEnabled, forKey: Key.keyRipple)
+        defaults.set(settings.punctuationFlickEnabled, forKey: Key.punctuationFlick)
+        defaults.set(settings.autoFrenchAccents, forKey: Key.autoFrenchAccents)
         defaults.set(settings.numberHintsEnabled, forKey: Key.numberHints)
         defaults.set(settings.swipeTrailGlow, forKey: Key.swipeTrailGlow)
         defaults.set(settings.backspaceSwipeDelete, forKey: Key.backspaceSwipeDelete)

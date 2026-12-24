@@ -362,6 +362,10 @@ final class AIController: KeyboardSearchField {
     /// et l'ajoute à la pile d'annulation. Sans effet si la commande ne peut
     /// rien faire dans le champ actuel.
     func applyVoiceEdit(_ command: VoiceEditCommand) {
+        if command == .undo {
+            _ = undoIfPossible()
+            return
+        }
         guard let proxy,
               let edit = command.edit(before: proxy.documentContextBeforeInput ?? "") else { return }
         for _ in 0..<edit.deleteCount { proxy.deleteBackward() }

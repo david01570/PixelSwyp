@@ -77,13 +77,14 @@ public enum KeyShapeStyle: String, CaseIterable, Sendable, Identifiable {
 }
 
 public enum KeyboardPalette: String, CaseIterable, Sendable {
-    case pixel, sage, terracotta, amoled, system, iris, ocean, mint, rose, graphite
+    case pixel, sage, terracotta, amoled, custom, system, iris, ocean, mint, rose, graphite
     public var title: String {
         switch self {
         case .pixel: tr("Pixel You")
         case .sage: tr("Sauge Pixel")
         case .terracotta: tr("Corail Pixel")
         case .amoled: tr("Noir OLED")
+        case .custom: tr("Perso")
         case .system: tr("Système")
         case .iris: tr("Iris")
         case .ocean: tr("Océan")
@@ -98,6 +99,7 @@ public enum KeyboardPalette: String, CaseIterable, Sendable {
         case .sage: Color(red: 0.24, green: 0.50, blue: 0.36)        // Pixel Sage green
         case .terracotta: Color(red: 0.80, green: 0.34, blue: 0.24)  // Material You Coral
         case .amoled: Color(red: 0.08, green: 0.08, blue: 0.10)      // Pure OLED dark
+        case .custom: Color(red: 0.40, green: 0.31, blue: 0.64)      // Material You custom violet fallback
         case .system: .blue
         case .iris: Color(red: 0.40, green: 0.26, blue: 0.88)
         case .ocean: Color(red: 0, green: 0.38, blue: 0.75)
@@ -143,7 +145,7 @@ public enum KeyboardPalette: String, CaseIterable, Sendable {
             func channel(_ component: Float) -> Double { Double(component) * (1 - amount) + white * amount }
             return Color(red: channel(rgb.red), green: channel(rgb.green), blue: channel(rgb.blue))
         }
-        let isPixelFamily = self == .pixel || self == .sage || self == .terracotta
+        let isPixelFamily = self == .pixel || self == .sage || self == .terracotta || self == .custom
         let base = dark ? shade(0, isPixelFamily ? 0.80 : 0.72) : shade(1, isPixelFamily ? 0.86 : 0.78)
         theme.background = base.opacity(reduceTransparency ? 1 : (isPixelFamily ? 0.72 + 0.28 * strength : 0.25 + 0.75 * strength))
         theme.key = dark ? shade(0, (isPixelFamily ? 0.62 : 0.42) - strength * 0.16) : shade(1, 1 - strength * 0.05)
@@ -161,6 +163,72 @@ public enum KeyboardPalette: String, CaseIterable, Sendable {
         theme.popup = dark ? shade(0, isPixelFamily ? 0.50 : 0.42) : .white
         theme.shadow = dark ? .clear : Color.black.opacity(0.08)
         return theme
+    }
+
+    /// Construit un thème complet à partir de couleurs HEX choisies par l'utilisateur.
+    public static func customTheme(accentHex: String, keyHex: String?, backgroundHex: String?,
+                                   dark: Bool, reduceTransparency: Bool, intensity: Double) -> KeyboardTheme {
+        var theme = KeyboardTheme.system(dark: dark, reduceTransparency: reduceTransparency)
+        let strength = min(1, max(0, intensity))
+        let accent = Color(hex: accentHex) ?? KeyboardPalette.pixel.color
+        let accentRGB = accent.resolve(in: EnvironmentValues())
+        func shade(_ rgb: Color.Resolved, _ white: Double, _ amount: Double) -> Color {
+            func channel(_ component: Float) -> Double { Double(component) * (1 - amount) + white * amount }
+            return Color(red: channel(rgb.red), green: channel(rgb.green), blue: channel(rgb.blue))
+        }
+        let customBg = backgroundHex.flatMap { Color(hex: $0) }
+        let baseBg = customBg ?? (dark ? shade(accentRGB, 0, 0.80) : shade(accentRGB, 1, 0.86))
+        theme.background = baseBg.opacity(reduceTransparency ? 1 : 0.72 + 0.28 * strength)
+
+        if let customKey = keyHex.flatMap({ Color(hex: $0) }) {
+            let keyRGB = customKey.resolve(in: EnvironmentValues())
+            theme.key = customKey
+            theme.keyPressed = dark ? shade(keyRGB, 1, 0.24) : shade(keyRGB, 0, 0.16)
+            theme.specialKey = dark ? shade(keyRGB, 0, 0.22) : shade(keyRGB, 0, 0.10)
+            theme.specialKeyPressed = dark ? shade(keyRGB, 1, 0.18) : shade(keyRGB, 0, 0.22)
+            theme.popup = customKey
+            theme.foreground = keyRGB.isLightColor ? .black : .white
+        } else {
+            theme.key = dark ? shade(accentRGB, 0, 0.62 - strength * 0.16) : shade(accentRGB, 1, 1 - strength * 0.05)
+            theme.keyPressed = shade(accentRGB, 1, dark ? 0.24 : 0.68)
+            theme.specialKey = dark ? shade(accentRGB, 0, 0.70 - strength * 0.10) : shade(accentRGB, 1, 0.78 - strength * 0.10)
+            theme.specialKeyPressed = dark ? shade(accentRGB, 1, 0.18) : shade(accentRGB, 1, 0.60)
+            theme.popup = dark ? shade(accentRGB, 0, 0.50) : .white
+        }
+
+        theme.primaryKey = accent
+        theme.primaryForeground = accentRGB.isLightColor ? Color(white: 0.08) : .white
+        theme.selection = accent
+        theme.shadow = dark ? .clear : Color.black.opacity(0.08)
+        return theme
+    }
+}
+
+public extension Color {
+    /// Initialise une couleur depuis une chaîne HEX (`#RRGGBB` ou `RRGGBB`).
+    init?(hex: String) {
+        let cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else { return nil }
+        let r = Double((value >> 16) & 0xFF) / 255.0
+        let g = Double((value >> 8) & 0xFF) / 255.0
+        let b = Double(value & 0xFF) / 255.0
+        self.init(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
+    }
+
+    /// Représentation `#RRGGBB` normalisée.
+    func toHex() -> String {
+        let resolved = resolve(in: EnvironmentValues())
+        let r = Int(max(0, min(255, (resolved.red * 255).rounded())))
+        let g = Int(max(0, min(255, (resolved.green * 255).rounded())))
+        let b = Int(max(0, min(255, (resolved.blue * 255).rounded())))
+        return String(format: "#%02X%02X%02X", r, g, b)
+    }
+}
+
+extension Color.Resolved {
+    var isLightColor: Bool {
+        (0.299 * Double(red) + 0.587 * Double(green) + 0.114 * Double(blue)) > 0.58
     }
 }
 
@@ -188,6 +256,7 @@ public struct KeyboardBackdrop: View {
                     .init(color: color, location: 0.76),
                     .init(color: color.opacity(0), location: 1)
                 ], startPoint: .top, endPoint: .bottom)
+                .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }
     }

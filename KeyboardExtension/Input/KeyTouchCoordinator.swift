@@ -11,6 +11,7 @@ import SharedKit
 @MainActor
 final class KeyTouchCoordinator {
     private struct ActiveTouch {
+        var originKey: PlacedKey
         var key: PlacedKey
         var startPoint: CGPoint
         var longPressTask: Task<Void, Never>?
@@ -72,7 +73,7 @@ final class KeyTouchCoordinator {
         default: break
         }
 
-        var touch = ActiveTouch(key: key, startPoint: point)
+        var touch = ActiveTouch(originKey: key, key: key, startPoint: point)
         touch.uiTouch = uiTouch
         press(key)
 
@@ -201,6 +202,11 @@ final class KeyTouchCoordinator {
         if var path = touch.swipePath {
             if path.last != point { path.append(point) }
             state.swipeTrail = []
+            if let flick = resolveFlick(for: touch.originKey, start: touch.startPoint, end: point, maxTravel: Self.pathSpread(path)) {
+                actions.insertText(flick)
+                feedback.selectionChanged()
+                return
+            }
             if actions.insertSwipe(path: path, geometry: geometry) { feedback.keyDown(.space) }
             return
         }
@@ -208,6 +214,12 @@ final class KeyTouchCoordinator {
         if touch.showsAccents {
             if let accent = state.accentPopup?.selected { actions.insertText(accent) }
             state.accentPopup = nil
+            return
+        }
+
+        if let flick = resolveFlick(for: touch.originKey, start: touch.startPoint, end: point, maxTravel: hypot(point.x - touch.startPoint.x, point.y - touch.startPoint.y)) {
+            actions.insertText(flick)
+            feedback.selectionChanged()
             return
         }
 
@@ -358,6 +370,35 @@ final class KeyTouchCoordinator {
         state.previewKey = nil
         state.accentPopup = AccentPopup(key: key, variants: variants, containerWidth: geometry.size.width)
         feedback.selectionChanged()
+    }
+
+    /// Détecte un glissement rapide vertical vers le haut sur une touche (accents / chiffres / ponctuation).
+    private func resolveFlick(for key: PlacedKey, start: CGPoint, end: CGPoint, maxTravel: CGFloat) -> String? {
+        guard state.mode == .letters, case .character(let base) = key.kind else { return nil }
+        let allowDigits = state.settings.numberHintsEnabled && !state.settings.numberRow && key.row == 0
+        guard state.settings.punctuationFlickEnabled || allowDigits else { return nil }
+        let pitch = max(24, geometry.keyPitch)
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        // Doit partir nettement vers le haut, sans grand détour horizontal (ne gêne pas le swipe).
+        guard dy <= -pitch * 0.48,
+              abs(dy) >= abs(dx) * 1.6,
+              maxTravel <= pitch * 2.0 else { return nil }
+        let parts = key.id.split(separator: "-")
+        let col = parts.count == 2 ? Int(parts[1]) : nil
+        return FrenchFlickMap.value(
+            for: base,
+            uppercase: state.isUppercase,
+            row: key.row,
+            column: col,
+            numberRowVisible: state.settings.numberRow,
+            language: state.language
+        )
+    }
+
+    private static func pathSpread(_ path: [CGPoint]) -> CGFloat {
+        guard let first = path.first else { return 0 }
+        return path.reduce(0) { max($0, hypot($1.x - first.x, $1.y - first.y)) }
     }
 }
 

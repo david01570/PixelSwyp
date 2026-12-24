@@ -11,16 +11,25 @@ struct KeyboardThemeTests {
             let theme = palette.theme(dark: dark, reduceTransparency: reduced, intensity: 1)
             let view = KeyboardBackdrop(theme: theme, headerHeight: 48)
                 .frame(width: 440, height: 326)
-            let image = try #require(ImageRenderer(content: view).cgImage)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            renderer.proposedSize = ProposedViewSize(width: 440, height: 326)
+            let image = try #require(renderer.cgImage, "palette=\(palette) dark=\(dark) reduced=\(reduced)")
             let context = try #require(CGContext(data: nil, width: 440, height: 326, bitsPerComponent: 8,
                 bytesPerRow: 440 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.clear(CGRect(x: 0, y: 0, width: 440, height: 326))
             context.draw(image, in: CGRect(x: 0, y: 0, width: 440, height: 326))
             let pixels = try #require(context.data?.assumingMemoryBound(to: UInt8.self))
             for x in [0, 220, 439] {
-                #expect(pixels[x * 4 + 3] < 10)
-                #expect(pixels[(325 * 440 + x) * 4 + 3] < 10)
+                let topAlpha = pixels[x * 4 + 3]
+                let bottomAlpha = pixels[(325 * 440 + x) * 4 + 3]
+                #expect(topAlpha < 10, "top edge alpha=\(topAlpha) palette=\(palette) dark=\(dark) reduced=\(reduced) x=\(x)")
+                #expect(bottomAlpha < 10, "bottom edge alpha=\(bottomAlpha) palette=\(palette) dark=\(dark) reduced=\(reduced) x=\(x)")
             }
-            if palette != .system { #expect(pixels[(160 * 440 + 220) * 4 + 3] > 200) }
+            if palette != .system {
+                let midAlpha = pixels[(160 * 440 + 220) * 4 + 3]
+                #expect(midAlpha > 200, "center alpha=\(midAlpha) palette=\(palette) dark=\(dark) reduced=\(reduced)")
+            }
         }
     }
 

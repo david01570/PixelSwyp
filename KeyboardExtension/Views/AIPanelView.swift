@@ -48,22 +48,8 @@ struct AIPanelView: View {
             switch ai.phase {
             case .menu:
                 VStack(spacing: 6) {
-                    if !ai.showsTools && ai.scope.kind != .empty {
-                        HStack(spacing: 6) {
-                            Button {
-                                feedback.selectionChanged()
-                                ai.applyLocalFrenchTypoFix()
-                            } label: {
-                                Label("Typo FR (hors ligne)", systemImage: "textformat.abc.dottedunderline")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(theme.primaryKey)
-                                    .padding(.horizontal, 11)
-                                    .frame(height: 28)
-                                    .background(Capsule().fill(theme.key))
-                            }
-                            .buttonStyle(.plain)
-                            Spacer(minLength: 0)
-                        }
+                    if !ai.showsTools {
+                        pixelQuickStrip
                     }
                     if showSaved && !ai.showsTools && !state.settings.savedActions.isEmpty {
                         savedMenu
@@ -215,7 +201,7 @@ struct AIPanelView: View {
     private func picturePanel(_ studio: PictureStudio) -> some View {
         @Bindable var studio = studio
         if !studio.configured {
-            message("key", tr("Ajoute une clé \(studio.provider.rawValue) dans Swyp › Actions IA › Images."))
+            message("key", tr("Ajoute une clé \(studio.provider.rawValue) dans PixelSwyp › Actions IA › Images."))
         } else if studio.running {
             VStack(spacing: 12) {
                 ProgressView()

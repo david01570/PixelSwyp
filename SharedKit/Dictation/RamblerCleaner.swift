@@ -127,8 +127,192 @@ public enum RamblerCleaner {
 
 /// Correcteur typographique français 100 % local et instantané (hors ligne, sans clé API).
 public enum FrenchTypoFixer {
-    public static func fix(_ input: String, ensureFinalPeriod: Bool = false) -> String {
+    /// Dictionnaire strict de mots français sans homographe non accentué (aucune ambiguïté type a/ou/la).
+    private static let unambiguousAccents: [String: String] = [
+        "etre": "être",
+        "tres": "très",
+        "apres": "après",
+        "deja": "déjà",
+        "voila": "voilà",
+        "bientot": "bientôt",
+        "plutot": "plutôt",
+        "aussitot": "aussitôt",
+        "peut-etre": "peut-être",
+        "etait": "était",
+        "etaient": "étaient",
+        "etais": "étais",
+        "etions": "étions",
+        "etiez": "étiez",
+        "etant": "étant",
+        "ecole": "école",
+        "ecoles": "écoles",
+        "ecrire": "écrire",
+        "ecris": "écris",
+        "ecrit": "écrit",
+        "ecoute": "écoute",
+        "ecouter": "écouter",
+        "repondre": "répondre",
+        "reponse": "réponse",
+        "reponses": "réponses",
+        "desole": "désolé",
+        "desolee": "désolée",
+        "desoles": "désolés",
+        "desolees": "désolées",
+        "preferer": "préférer",
+        "prefere": "préfère",
+        "preferee": "préférée",
+        "verifie": "vérifie",
+        "verifier": "vérifier",
+        "numero": "numéro",
+        "numeros": "numéros",
+        "idee": "idée",
+        "idees": "idées",
+        "bebe": "bébé",
+        "bebes": "bébés",
+        "cafe": "café",
+        "cafes": "cafés",
+        "meme": "même",
+        "memes": "mêmes",
+        "tete": "tête",
+        "fete": "fête",
+        "fetes": "fêtes",
+        "fenetre": "fenêtre",
+        "probleme": "problème",
+        "problemes": "problèmes",
+        "systeme": "système",
+        "systemes": "systèmes",
+        "telephone": "téléphone",
+        "telephoner": "téléphoner",
+        "message": "message",
+        "resumer": "résumer",
+        "resume": "résumé",
+        "resultat": "résultat",
+        "resultats": "résultats",
+        "equipe": "équipe",
+        "equipes": "équipes",
+        "etape": "étape",
+        "etapes": "étapes",
+        "etude": "étude",
+        "etudes": "études",
+        "etudiant": "étudiant",
+        "etudiante": "étudiante",
+        "francais": "français",
+        "francaise": "française",
+        "ca": "ça",
+        "recu": "reçu",
+        "recue": "reçue",
+        "apercois": "aperçois",
+        "garcon": "garçon",
+        "garcons": "garçons",
+        "lecon": "leçon",
+        "facon": "façon",
+        "decu": "déçu",
+        "decue": "déçue",
+        "cree": "créé",
+        "creer": "créer",
+        "difficile": "difficile",
+        "genial": "génial",
+        "geniale": "géniale",
+        "general": "général",
+        "generale": "générale",
+        "securite": "sécurité",
+        "qualite": "qualité",
+        "realite": "réalité",
+        "societe": "société",
+        "activite": "activité",
+        "activites": "activités",
+        "universite": "université",
+        "liberte": "liberté",
+        "verite": "vérité",
+        "meteo": "météo",
+        "cinema": "cinéma",
+        "camera": "caméra",
+        "zero": "zéro",
+        "premiere": "première",
+        "derniere": "dernière",
+        "maniere": "manière",
+        "matiere": "matière",
+        "carriere": "carrière",
+        "lumiere": "lumière",
+        "derriere": "derrière",
+        "riviere": "rivière",
+        "frere": "frère",
+        "mere": "mère",
+        "pere": "père",
+        "cherie": "chérie",
+        "diner": "dîner",
+        "dejeuner": "déjeuner",
+        "gouter": "goûter",
+        "hopital": "hôpital",
+        "hotel": "hôtel",
+        "ile": "île",
+        "iles": "îles",
+        "foret": "forêt",
+        "interesse": "intéresse",
+        "interessant": "intéressant",
+        "interessante": "intéressante",
+        "evenement": "événement",
+        "evenements": "événements",
+        "arrivee": "arrivée",
+        "soiree": "soirée",
+        "journee": "journée",
+        "matinee": "matinée",
+        "annee": "année",
+        "annees": "années",
+        "donnee": "donnée",
+        "donnees": "données",
+        "entree": "entrée",
+        "duree": "durée",
+        "pensees": "pensées",
+        "pensee": "pensée",
+        "oublie": "oublié",
+    ]
+
+    /// Corrige un mot français isolé s'il possède une forme accentuée unique, en préservant la casse.
+    public static func autoAccent(word: String) -> String? {
+        let lower = word.lowercased()
+        guard let accented = unambiguousAccents[lower], accented != lower else { return nil }
+        if word == word.uppercased() && word.count > 1 {
+            return accented.uppercased()
+        }
+        if word.first?.isUppercase == true {
+            return accented.prefix(1).uppercased() + accented.dropFirst()
+        }
+        return accented
+    }
+
+    /// Restaure les accents français sans ambiguïté dans un texte (hors URL/emails).
+    public static func restoreCommonAccents(_ input: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: #"\b([A-Za-z]+(?:-[A-Za-z]+)?)\b"#) else { return input }
+        let ns = input as NSString
+        let matches = regex.matches(in: input, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return input }
+        let output = NSMutableString(string: input)
+        for match in matches.reversed() {
+            let range = match.range(at: 1)
+            // Ignore les tokens collés à @, /, . ou : (emails, URL, domaines).
+            if range.location > 0 {
+                let prev = ns.character(at: range.location - 1)
+                if prev == 64 || prev == 47 || prev == 46 { continue }
+            }
+            if range.location + range.length < ns.length {
+                let next = ns.character(at: range.location + range.length)
+                if next == 64 || next == 47 { continue }
+            }
+            let word = ns.substring(with: range)
+            if let fixed = autoAccent(word: word) {
+                output.replaceCharacters(in: range, with: fixed)
+            }
+        }
+        return output as String
+    }
+
+    public static func fix(_ input: String, ensureFinalPeriod: Bool = false, restoreAccents: Bool = true) -> String {
         var text = input.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+
+        if restoreAccents {
+            text = restoreCommonAccents(text)
+        }
 
         // Espaces multiples (préserve les sauts de ligne).
         text = replace(text, pattern: #"[ \t\u00A0\u202F]{2,}"#, with: " ")

@@ -62,6 +62,7 @@ final class KeyboardActionHandler {
                 return
             }
             let record = suggestions.finishWord(separator: text)
+            if record == nil { applyAutoFrenchAccent(in: proxy) }
             // « mot␣» venu de la barre puis « , » → « mot, »
             if suggestions.removesSpace(before: text), proxy.documentContextBeforeInput?.hasSuffix(" ") == true {
                 proxy.deleteBackward()
@@ -74,6 +75,22 @@ final class KeyboardActionHandler {
         // iOS revient aux lettres après une apostrophe tapée depuis les chiffres ;
         // de même après un déclencheur de snippet (« ; » de « ;adr »).
         if state.mode != .letters, base == "'" || snippets.isTrigger(text) { state.mode = .letters }
+    }
+
+    /// Corrige localement un mot français sans homographe non accentué (« tres » → « très »).
+    private func applyAutoFrenchAccent(in proxy: UITextDocumentProxy) {
+        guard state.settings.autoFrenchAccents, state.language == .french,
+              state.panel == .keys, let before = proxy.documentContextBeforeInput, !before.isEmpty else { return }
+        let chars = Array(before)
+        var start = chars.count
+        while start > 0, chars[start - 1].isLetter || chars[start - 1] == "-" { start -= 1 }
+        guard start < chars.count else { return }
+        // Ignore un mot précédé de @, / ou . (email / URL).
+        if start > 0, "@/.".contains(chars[start - 1]) { return }
+        let word = String(chars[start...])
+        guard let accented = FrenchTypoFixer.autoAccent(word: word), accented != word else { return }
+        for _ in 0..<word.count { proxy.deleteBackward() }
+        proxy.insertText(accented)
     }
 
     func insertText(_ text: String) {
@@ -101,6 +118,7 @@ final class KeyboardActionHandler {
             return
         }
         let record = suggestions.finishWord(separator: " ")
+        if record == nil { applyAutoFrenchAccent(in: proxy) }
         if record == nil, state.settings.doubleSpacePeriod, lastActionWasSpace,
            TextRules.shouldConvertDoubleSpace(before: proxy.documentContextBeforeInput) {
             proxy.deleteBackward()

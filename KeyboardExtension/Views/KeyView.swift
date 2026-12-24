@@ -25,11 +25,15 @@ struct KeyView: View {
     let cornerRadius: CGFloat
     var shapeStyle: KeyShapeStyle = .expressive
     var bounceEnabled: Bool = true
+    var rippleEnabled: Bool = true
     var hint: String? = nil
+
+    @State private var rippleScale: CGFloat = 0.25
+    @State private var rippleOpacity: Double = 0
 
     private var effectiveCornerRadius: CGFloat {
         if shapeStyle == .expressive && style == .primary {
-            return 22
+            return max(12, min(28, 22))
         }
         return cornerRadius
     }
@@ -38,6 +42,14 @@ struct KeyView: View {
         let shape = RoundedRectangle(cornerRadius: effectiveCornerRadius, style: .continuous)
         shape
             .fill(fill)
+            .overlay {
+                if rippleEnabled && rippleOpacity > 0.01 {
+                    Circle()
+                        .fill((style == .primary ? theme.primaryForeground : theme.selection).opacity(rippleOpacity))
+                        .scaleEffect(rippleScale)
+                        .clipShape(shape)
+                }
+            }
             .shadow(color: shapeStyle == .borderless && !isPressed && style != .primary ? .clear : theme.shadow,
                     radius: shapeStyle == .expressive ? 0.5 : 0, x: 0, y: 1)
             .overlay {
@@ -57,6 +69,17 @@ struct KeyView: View {
             }
             .scaleEffect(bounceEnabled && isPressed ? 0.91 : 1.0)
             .animation(bounceEnabled ? .spring(response: 0.22, dampingFraction: 0.56) : nil, value: isPressed)
+            .onChange(of: isPressed) { _, pressed in
+                guard rippleEnabled else { return }
+                if pressed {
+                    rippleScale = 0.25
+                    rippleOpacity = 0.24
+                    withAnimation(.easeOut(duration: 0.28)) {
+                        rippleScale = 1.65
+                        rippleOpacity = 0
+                    }
+                }
+            }
             .allowsHitTesting(false)
     }
 

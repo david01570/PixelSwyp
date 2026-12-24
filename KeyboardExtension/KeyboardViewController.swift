@@ -204,8 +204,10 @@ final class KeyboardViewController: UIInputViewController {
         if hasFullAccess {
             AppGroup.userDefaults.set(Date().timeIntervalSince1970, forKey: AppGroup.keyboardLastSeenKey)
             state.pendingDictation = PendingDictationStore().load()
+            state.backgroundImage = state.settings.useCustomBackgroundImage ? BackgroundImageStore.load() : nil
         } else {
             state.pendingDictation = nil
+            state.backgroundImage = nil
         }
         suggestions.prepare()
         emoji.prepare()

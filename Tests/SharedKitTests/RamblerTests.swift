@@ -53,4 +53,24 @@ struct RamblerTests {
         store.clear()
         #expect(store.load() == nil)
     }
+
+    @Test func dictationBridgeContinuousMicAndHandledResult() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DictationBridgeStore(defaults: defaults)
+        // Pas d'activation sans choix explicite de l'utilisateur.
+        #expect(store.continuousMicEnabled == false)
+        store.continuousMicEnabled = true
+        #expect(store.continuousMicEnabled == true)
+        store.continuousMicEnabled = false
+        #expect(store.continuousMicEnabled == false)
+        // Un résultat inséré en direct est reconnu et ne sera pas réinséré.
+        let id = UUID()
+        #expect(store.isHandled(id) == false)
+        #expect(store.isHandled(nil) == false)
+        store.markHandled(id)
+        #expect(store.isHandled(id) == true)
+        #expect(store.isHandled(UUID()) == false)
+    }
 }

@@ -58,6 +58,11 @@ final class KeyboardViewController: UIInputViewController {
             self.feedback.keyDown(.space)
             self.ai.insertDictation(text)
         }
+        // Session micro morte entre l'affichage du point vert et le toucher :
+        // rouvrir l'app compagnon une fois plutôt que ne rien faire.
+        liveDictation.onHostUnavailable = { [weak self] in
+            DictationLauncher.open(from: self)
+        }
         // GIF copié : retour aux lettres pour le coller tout de suite.
         gif.onCopied = { [weak self] in self?.actions.showPanel(.keys) }
         code.controller = self
@@ -115,12 +120,16 @@ final class KeyboardViewController: UIInputViewController {
         suggestions.loadSupplementaryLexicon()
         suggestions.warmUpSpellChecker()
         clipboard.startMonitoring()
-        liveDictation.refreshSnapshot()
-        // Insertion automatique directe dans le champ au retour depuis l'app de dictée.
+        // Surveillance continue du snapshot : le point vert (dictée directe)
+        // reste juste tant que le clavier est visible.
+        liveDictation.startMonitoring()
+        // Insertion automatique directe dans le champ au retour depuis l'app de dictée
+        // (filet de sécurité ; jamais un texte déjà inséré en direct).
         if hasFullAccess,
            state.settings.autoInsertDictation,
            textDocumentProxy.isSecureTextEntry != true,
-           let dictation = state.pendingDictation {
+           let dictation = state.pendingDictation,
+           !DictationBridgeStore().isHandled(dictation.id) {
             state.pendingDictation = nil
             PendingDictationStore().clear()
             let text = dictation.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -143,7 +152,7 @@ final class KeyboardViewController: UIInputViewController {
         touchCoordinator.reset()
         feedback.stopTrackpadEngine()
         clipboard.stopMonitoring()
-        liveDictation.stopPolling()
+        liveDictation.stopMonitoring()
         // Clavier caché : une demande en cours est abandonnée (rien n'est inséré).
         actions.endSession()
     }

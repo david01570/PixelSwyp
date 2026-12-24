@@ -63,8 +63,8 @@ struct DictationView: View {
                                  : tr("Micro direct en veille"))
                                 .font(.subheadline.weight(.semibold))
                             Text(service.isSessionActive
-                                 ? tr("Tu peux maintenant revenir dans Messages : toutes les prochaines dictées se feront directement dans le clavier sans quitter l’app.")
-                                 : tr("iOS interdit le micro directement dans un clavier tiers. Lance une fois le micro ici : ensuite tu dicteras directement dans le clavier."))
+                                 ? tr("Reviens dans ta conversation : le point vert sur le micro du clavier veut dire dictée directe, le texte s’insère dans la conversation sans quitter l’app. Le micro continu reste actif jusqu’à ce que tu le coupes toi-même.")
+                                 : tr("iOS interdit le micro directement dans un clavier tiers. Active une fois le micro ici : ensuite tu dicteras directement dans ta conversation, sans revenir dans cette app."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -97,7 +97,7 @@ struct DictationView: View {
                         localStatus = nil
                         if isListening {
                             service.stopUtterance()
-                            localStatus = tr("Texte sauvegardé. Touche ◀ en haut à gauche : il s’insère tout seul.")
+                            localStatus = tr("Texte sauvegardé. Reviens dans ta conversation : il s’insère tout seul, et les prochaines dictées seront directes (point vert sur le micro).")
                         } else {
                             polishedOverride = nil
                             Task {
@@ -224,7 +224,13 @@ struct DictationView: View {
                 if autoStart {
                     autoStart = false
                     try? await Task.sleep(for: .milliseconds(250))
-                    _ = await service.startSession(mode: activeMode, startListeningImmediately: true)
+                    // Arrivée depuis le micro du clavier (session éteinte) : on démarre
+                    // la session ET l'écoute pour cette fois ; ensuite, retour unique
+                    // dans la conversation et dictées directes au point vert.
+                    let started = await service.startSession(mode: activeMode, startListeningImmediately: true)
+                    if started {
+                        localStatus = tr("Dicte ici pour cette fois, puis reviens dans ta conversation : les prochaines dictées seront directes.")
+                    }
                 }
             }
         }

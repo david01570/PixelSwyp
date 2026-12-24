@@ -65,8 +65,11 @@ private enum LiveSpeechBridge {
 }
 
 /// Service singleton de dictée vocale continue (façon Wispr Flow / Spokenly / Hush).
-/// Une fois activé, il maintient la session audio en arrière-plan (avec expiration auto 30 min)
-/// pour permettre au clavier de dicter en direct SANS quitter Messages / WhatsApp / Mail.
+/// Une fois activé explicitement par l'utilisateur dans l'app, il maintient la session
+/// audio en arrière-plan SANS expiration automatique : seul le bouton « Couper le micro
+/// continu » (app ou appui long sur le micro du clavier) l'arrête. L'indicateur micro
+/// du système reste visible tant que la session vit. Cela permet au clavier de dicter
+/// en direct, texte inséré dans la conversation, SANS quitter Messages / WhatsApp / Mail.
 @MainActor
 @Observable
 final class BackgroundDictationService {
@@ -86,15 +89,27 @@ final class BackgroundDictationService {
     @ObservationIgnored private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var recognitionTask: SFSpeechRecognitionTask?
     @ObservationIgnored private var heartbeatTask: Task<Void, Never>?
-    @ObservationIgnored private var idleTimeoutTask: Task<Void, Never>?
     @ObservationIgnored private var utteranceID: UUID?
     @ObservationIgnored private var lastCommandID: UUID?
     @ObservationIgnored private var isObservingDarwin = false
 
-    private static let idleTimeout: Duration = .seconds(30 * 60)
-
     private init() {
         registerDarwinObserver()
+        registerInterruptionObserver()
+    }
+
+    /// Relance la session en standby si l'utilisateur avait activé le micro continu
+    /// (préférence persistée) et que les autorisations sont toujours accordées.
+    /// Ne demande jamais d'autorisation et ne démarre jamais sans activation
+    /// préalable explicite : appelée au retour de l'app au premier plan, elle couvre
+    /// le cas où iOS a tué l'app en arrière-plan.
+    func resumeContinuousSessionIfNeeded() async {
+        guard store.continuousMicEnabled, audioEngine?.isRunning != true else { return }
+        let settings = SettingsStore().load()
+        guard settings.liveInlineDictation else { return }
+        guard AVAudioApplication.shared.recordPermission == .granted,
+              SFSpeechRecognizer.authorizationStatus() == .authorized else { return }
+        _ = await startSession(mode: settings.dictationMode, startListeningImmediately: false)
     }
 
     // MARK: Session continue
@@ -104,7 +119,7 @@ final class BackgroundDictationService {
         errorMessage = nil
 
         if audioEngine?.isRunning == true {
-            resetIdleTimer()
+            store.continuousMicEnabled = true
             if startListeningImmediately {
                 startUtterance(mode: mode)
             } else {
@@ -153,7 +168,7 @@ final class BackgroundDictationService {
                 errorMessage = tr("Entrée audio indisponible.")
                 state = .error
                 publishSnapshot()
-                stopSession()
+                stopSession(clearContinuousPreference: false)
                 return false
             }
 
@@ -161,8 +176,9 @@ final class BackgroundDictationService {
             try engine.start()
 
             state = .standby
+            // Activation explicite réussie : mémorisée pour les relances automatiques.
+            store.continuousMicEnabled = true
             startHeartbeat()
-            resetIdleTimer()
             publishSnapshot()
 
             if startListeningImmediately {
@@ -173,17 +189,22 @@ final class BackgroundDictationService {
             errorMessage = error.localizedDescription
             state = .error
             publishSnapshot()
-            stopSession()
+            stopSession(clearContinuousPreference: false)
             return false
         }
     }
 
-    func stopSession() {
+    /// Arrête la session. Par défaut (bouton « Couper le micro continu », appui long
+    /// sur le micro du clavier), le choix de l'utilisateur est aussi oublié : aucune
+    /// relance automatique ensuite. Les échecs internes passent `false` pour ne pas
+    /// effacer un choix toujours valable.
+    func stopSession(clearContinuousPreference: Bool = true) {
+        if clearContinuousPreference {
+            store.continuousMicEnabled = false
+        }
         cancelUtterance()
         heartbeatTask?.cancel()
         heartbeatTask = nil
-        idleTimeoutTask?.cancel()
-        idleTimeoutTask = nil
         LiveSpeechBridge.setRequest(nil)
         if let engine = audioEngine {
             if engine.isRunning { engine.stop() }
@@ -205,7 +226,6 @@ final class BackgroundDictationService {
             return
         }
         cancelUtterance()
-        resetIdleTimer()
 
         self.mode = mode
         rawText = ""
@@ -283,6 +303,9 @@ final class BackgroundDictationService {
     }
 
     private func finishUtterance() {
+        // Même identifiant partout (session, résultat, PendingDictation) : le clavier
+        // reconnaît un texte déjà inséré en direct et ne le réinsère pas au retour.
+        let finishedID = utteranceID
         utteranceID = nil
         LiveSpeechBridge.setRequest(nil)
         recognitionRequest = nil
@@ -290,12 +313,12 @@ final class BackgroundDictationService {
         recognitionTask = nil
         cleanedText = RamblerCleaner.clean(rawText, mode: mode)
         let finalText = (mode == .verbatim ? rawText : cleanedText).trimmingCharacters(in: .whitespacesAndNewlines)
-        let resultID = finalText.isEmpty ? nil : UUID()
         if !finalText.isEmpty {
-            PendingDictationStore().save(PendingDictation(text: finalText, rawText: rawText, mode: mode))
+            PendingDictationStore().save(PendingDictation(
+                id: finishedID ?? UUID(), text: finalText, rawText: rawText, mode: mode))
         }
         state = audioEngine?.isRunning == true ? .standby : .idle
-        publishSnapshot(resultID: resultID)
+        publishSnapshot(resultID: finalText.isEmpty ? nil : finishedID)
     }
 
     // MARK: App Group + Darwin
@@ -308,7 +331,8 @@ final class BackgroundDictationService {
             cleanedText: cleanedText,
             errorMessage: errorMessage,
             heartbeat: Date(),
-            resultID: resultID
+            resultID: resultID,
+            sessionID: utteranceID ?? resultID
         ))
     }
 
@@ -323,13 +347,20 @@ final class BackgroundDictationService {
         }
     }
 
-    private func resetIdleTimer() {
-        idleTimeoutTask?.cancel()
-        idleTimeoutTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.idleTimeout)
-            guard !Task.isCancelled, let self else { return }
-            if self.state == .standby {
-                self.stopSession()
+    /// Appel, Siri, alarme… : iOS interrompt la session audio. À la fin de
+    /// l'interruption, si le micro continu est toujours le choix de l'utilisateur,
+    /// la session repart en standby pour que la dictée directe reste disponible.
+    private func registerInterruptionObserver() {
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: nil
+        ) { notification in
+            let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let rawOptions = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            guard rawType == AVAudioSession.InterruptionType.ended.rawValue,
+                  AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume)
+            else { return }
+            Task { @MainActor in
+                await BackgroundDictationService.shared.resumeContinuousSessionIfNeeded()
             }
         }
     }

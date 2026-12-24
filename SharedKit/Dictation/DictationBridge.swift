@@ -30,6 +30,10 @@ public struct DictationBridgeSnapshot: Codable, Equatable, Sendable {
     public var errorMessage: String?
     public var heartbeat: Date
     public var resultID: UUID?
+    /// Identifiant de la phrase en cours (même valeur que `resultID` et que l'`id`
+    /// de la `PendingDictation` finale) : permet au clavier de reconnaître un résultat
+    /// déjà inséré et d'éviter toute double insertion.
+    public var sessionID: UUID?
 
     public init(
         state: DictationBridgeState = .idle,
@@ -38,7 +42,8 @@ public struct DictationBridgeSnapshot: Codable, Equatable, Sendable {
         cleanedText: String = "",
         errorMessage: String? = nil,
         heartbeat: Date = .distantPast,
-        resultID: UUID? = nil
+        resultID: UUID? = nil,
+        sessionID: UUID? = nil
     ) {
         self.state = state
         self.mode = mode
@@ -47,6 +52,7 @@ public struct DictationBridgeSnapshot: Codable, Equatable, Sendable {
         self.errorMessage = errorMessage
         self.heartbeat = heartbeat
         self.resultID = resultID
+        self.sessionID = sessionID
     }
 
     public var isHostAlive: Bool {
@@ -96,6 +102,8 @@ public enum DictationDarwin {
 public struct DictationBridgeStore {
     private static let snapshotKey = "dictation.bridge.snapshot"
     private static let commandKey = "dictation.bridge.command"
+    private static let continuousMicKey = "dictation.continuousMicEnabled"
+    private static let handledResultKey = "dictation.handledResultID"
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = AppGroup.userDefaults) {
@@ -134,5 +142,26 @@ public struct DictationBridgeStore {
 
     public func clearCommand() {
         defaults.removeObject(forKey: Self.commandKey)
+    }
+
+    /// Choix explicite de l'utilisateur : le micro continu a été activé dans l'app.
+    /// Tant qu'il ne le coupe pas lui-même, l'app relance la session en standby
+    /// à chaque retour au premier plan (jamais d'activation sans ce choix préalable).
+    public var continuousMicEnabled: Bool {
+        get { defaults.bool(forKey: Self.continuousMicKey) }
+        nonmutating set { defaults.set(newValue, forKey: Self.continuousMicKey) }
+    }
+
+    /// Dernier résultat déjà inséré dans le champ par le clavier. Persisté dans
+    /// l'App Group pour que l'insertion automatique au retour ne réinsère pas
+    /// un texte déjà inséré en direct (finalisation tardive de l'app).
+    public func markHandled(_ id: UUID?) {
+        guard let id else { return }
+        defaults.set(id.uuidString, forKey: Self.handledResultKey)
+    }
+
+    public func isHandled(_ id: UUID?) -> Bool {
+        guard let id, let raw = defaults.string(forKey: Self.handledResultKey) else { return false }
+        return UUID(uuidString: raw) == id
     }
 }

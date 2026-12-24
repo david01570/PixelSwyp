@@ -60,13 +60,20 @@ struct RootView: View {
                 if scenePhase == .active {
                     refresh()
                     cloud.sync()
+                    // Micro continu activé par l'utilisateur puis app tuée par iOS :
+                    // la session repart en standby dès le retour au premier plan,
+                    // pour que la dictée reste directe dans les conversations.
+                    Task { await BackgroundDictationService.shared.resumeContinuousSessionIfNeeded() }
                 } else if scenePhase == .background {
                     cloud.send()
                 }
             }
             // Réglages arrivés d'iCloud : relus pour ne pas les écraser avec ceux gardés en mémoire.
             .onChange(of: cloud.revision) { model.reload() }
-            .onAppear { refresh() }
+            .onAppear {
+                refresh()
+                Task { await BackgroundDictationService.shared.resumeContinuousSessionIfNeeded() }
+            }
         }
         // Faire défiler ferme le clavier, sur tous les écrans (accueil, clés API, snippets, données).
         .scrollDismissesKeyboard(.immediately)

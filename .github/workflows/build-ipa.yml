@@ -11,9 +11,9 @@ on:
         required: false
         default: "com.pixelswyp.keyboard"
       runner:
-        description: "Runner macOS (xcode-27 rapide, macos-26 ou macos-26-intel)"
+        description: "Runner macOS (macos-26-intel rapide, macos-26 ou xcode-27)"
         required: false
-        default: "xcode-27"
+        default: "macos-26-intel"
 
 permissions:
   contents: write
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build-ipa:
-    runs-on: ${{ github.event.inputs.runner || 'xcode-27' }}
+    runs-on: ${{ github.event.inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 45
     env:
       SWYP_BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'com.pixelswyp.keyboard' }}
@@ -51,8 +51,20 @@ jobs:
           echo "EXTRA_SWIFT_COND=$EXTRA_COND" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$DEV" xcodebuild -version
 
-      - name: Install XcodeGen
-        run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+      - name: Install XcodeGen (prebuilt binary)
+        run: |
+          if command -v xcodegen >/dev/null 2>&1; then
+            echo "xcodegen already installed"
+          else
+            curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip" -o "$RUNNER_TEMP/xcodegen.zip"
+            rm -rf "$RUNNER_TEMP/xcodegen-dist"
+            mkdir -p "$RUNNER_TEMP/xcodegen-dist"
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-dist"
+            BIN_PATH=$(find "$RUNNER_TEMP/xcodegen-dist" -type f -name xcodegen | head -n 1)
+            test -n "$BIN_PATH"
+            chmod +x "$BIN_PATH"
+            echo "$(dirname "$BIN_PATH")" >> "$GITHUB_PATH"
+          fi
 
       - name: Generate Xcode project
         run: |

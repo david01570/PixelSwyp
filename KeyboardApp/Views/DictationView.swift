@@ -105,7 +105,7 @@ struct DictationView: View {
                     if let status = statusText {
                         Label(status, systemImage: displayedText.isEmpty ? "waveform" : "checkmark.circle.fill")
                             .font(.subheadline)
-                            .foregroundStyle(displayedText.isEmpty ? .secondary : .green)
+                            .foregroundStyle(displayedText.isEmpty ? Color.secondary : Color.green)
                             .multilineTextAlignment(.center)
                     }
 

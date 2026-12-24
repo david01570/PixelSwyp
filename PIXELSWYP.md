@@ -27,3 +27,7 @@ Fork enrichi de [MLaminekane/swyp](https://github.com/MLaminekane/swyp) (licence
 > **Rappels iOS natifs** :
 > - Sur les champs de mot de passe, Apple impose le clavier système.
 > - L'accès micro direct étant interdit aux extensions clavier, la première activation se fait dans l'app PixelSwyp (écran **Dictée Rambler**). Ensuite, **point vert** sur le micro du clavier = dictée directe dans la conversation, sans retour en arrière. Sans point vert (session coupée ou app tuée par iOS), le micro rouvre l'app une fois pour réactiver la session ; le texte dicté là-bas s'insère automatiquement au retour.
+
+## Historique
+
+- **24/12/2026 — Dictée directe persistante** : surveillance continue de la session micro dans le clavier (le point vert ne disparaît plus après quelques secondes), suppression de l'expiration automatique de 30 minutes, relance automatique de la session au retour dans l'app, insertion unique anti-doublon. Objectif : dicter et voir le texte s'insérer directement dans la conversation, sans retour en arrière.
